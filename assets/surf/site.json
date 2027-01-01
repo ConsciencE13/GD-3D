@@ -4,7 +4,7 @@
  "files": [
   "surf.gd",
   "surf_keys.json",
-  "surf_land.gdshader",
+  "surf_land.gdshader", "surf_shell.gdshader",
   "surf_sky.gdshader",
   "surf_spray.gdshader",
   "surf_water.gdshader"
