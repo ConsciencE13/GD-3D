@@ -27,10 +27,9 @@ class Action(unittest.TestCase):
         self.assertEqual(action.advice(dict(body_px=5), None), [])
 
     def test_scene_settings(self):
-        stage = action.dress(dict(actors=dict(lead={}), props=dict(board={})), "lina", "Props/Board", "cinema")
-        self.assertEqual(stage["actors"]["lead"]["step"]["R"], {"on": "board"})
-        self.assertEqual(stage["props"]["board"]["node"], "Props/Board")
-        self.assertNotIn("step", action.dress(dict(actors=dict(lead={}), props={}), "lina", None, "cinema")["actors"]["lead"])
+        stage = action.dress(dict(actors=dict(rider={}), props=dict(skate={})), "lina", "cinema", "rider", "skate", "Props/Skate")
+        self.assertEqual(stage["props"]["skate"]["node"], "Props/Skate")
+        self.assertEqual(stage["actors"]["rider"], {"cast": "lina"})     # Позы кисти ставит take.py init, если есть канал hand.
         with tempfile.TemporaryDirectory() as d:
             action.backdrop("surf", Path(d))
             self.assertTrue((Path(d)/"surf_keys.json").is_file() and (Path(d)/"surf_water.gdshader").is_file())
@@ -41,6 +40,27 @@ class Action(unittest.TestCase):
     def test_refuses_existing_output(self):
         with tempfile.TemporaryDirectory() as d, self.assertRaisesRegex(ValueError, "новая папка"):
             action.main([d, "--hero", d, "--marks", d, "--ledger", d])
+
+    def test_refuses_output_inside_the_hero(self):
+        with tempfile.TemporaryDirectory() as d:
+            hero = Path(d)/"hero"
+            hero.mkdir()
+            with self.assertRaisesRegex(ValueError, "внутри проекта героя"):
+                action.main([str(hero/"try1"), "--hero", str(hero), "--marks", d, "--ledger", d])
+            self.assertEqual(list(hero.iterdir()), [])
+            (hero/"reference").mkdir()
+            (hero/"native/reference").mkdir(parents=True)
+            self.assertEqual(action.parts(hero)(str(hero), ["reference", "native", ".godot", ".take-x"]), ["reference", ".godot", ".take-x"])
+            self.assertEqual(action.parts(hero)(str(hero/"native"), ["reference"]), [])
+
+    def test_deck_without_scenery_is_refused_before_work(self):
+        with tempfile.TemporaryDirectory() as d:
+            home = Path(d)
+            (home/"hero").mkdir()
+            (home/"marks.json").write_text(json.dumps(dict(deck=DECK)), "utf8")
+            with self.assertRaisesRegex(ValueError, "--set"):
+                action.main([str(home/"try1"), "--hero", str(home/"hero"), "--marks", str(home/"marks.json"), "--ledger", d, "--set", ""])
+            self.assertFalse((home/"try1").exists())
 
     def test_plugin_has_both_skills(self):
         with tempfile.TemporaryDirectory() as d:

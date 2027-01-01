@@ -63,16 +63,18 @@ def backdrop(name, scene):
         raise ValueError(f"Нет площадки {name}: ни в assets/{name}, ни в проекте героя")
 
 
-def dress(stage, actor, deck, skin):
-    """Настройки плеера, которые в каждом проекте вписывали руками."""
-    lead = stage["actors"]["lead"]
-    lead["cast"] = actor
-    lead["hands"] = ["relaxed"]
+def dress(stage, actor, skin, role="lead", deck=None, node=None):
+    """Настройки плеера, которые в каждом проекте вписывали руками. Стопы ставит take.py init --deck."""
+    stage["actors"][role]["cast"] = actor
     stage.setdefault("look", {})["skin"] = skin
     if deck:
-        lead["step"] = {s: {"on": "board"} for s in "LR"}
-        stage["props"]["board"]["node"] = deck
+        stage["props"][deck]["node"] = node
     return stage
+
+
+def parts(hero):
+    """Что из проекта героя не едет в сцену: кэш движка и прежний дубль."""
+    return lambda folder, names: [n for n in names if n == ".godot" or n.startswith(".take-") or n == "reference" and Path(folder) == hero]
 
 
 def main(argv=None):
@@ -83,6 +85,8 @@ def main(argv=None):
     parser.add_argument("--marks", type=Path, required=True, help="разметка, формат в references/pose_fit.md")
     parser.add_argument("--ledger", type=Path, required=True, help="папка ledger из ingest.py")
     parser.add_argument("--set", dest="scenery", default="", help="площадка: surf или NAME.gd из проекта героя")
+    parser.add_argument("--role", default="lead", help="имя роли в каналах")
+    parser.add_argument("--deck", default="board", help="имя опоры в каналах, если в разметке есть deck")
     parser.add_argument("--deck-node", default="Props/Board", help="узел опоры в площадке")
     parser.add_argument("--clip", type=Path, help="исходник этого плана, для pairs.mp4")
     parser.add_argument("--extra", type=Path, nargs="+", default=[], help="файлы в корень сцены, например board.png")
@@ -92,22 +96,28 @@ def main(argv=None):
     out = args.out.resolve()
     if out.exists() or out.is_relative_to(ROOT):
         raise ValueError(f"Нужна новая папка вне навыка: {out}")
+    if out.is_relative_to(args.hero.resolve()):
+        raise ValueError(f"Папка результата лежит внутри проекта героя, он скопировал бы сам себя. Выбери место рядом: {args.hero.resolve().parent}")
     for path in (args.hero, args.marks, args.ledger, *args.extra, *([args.clip] if args.clip else [])):
         if not path.exists():
             raise ValueError(f"Не найдено: {path}")
     deck = json.loads(args.marks.read_text("utf8")).get("deck")
+    if deck and not args.scenery:
+        raise ValueError("В разметке есть опора deck, а площадки нет: стоять не на чем. Назови --set, где есть узел опоры "
+                         f"({args.deck_node}), или убери deck из разметки")
     out.mkdir(parents=True)
     scene = out/"scene"
     fit = call("pose_fit.py", args.marks.resolve(), out/"staging.json", "--project", args.hero.resolve(), "--actor", args.actor,
+               "--role", args.role, "--deck", args.deck,
                "--report", out/"fit.json")
     call("shotmap.py", "bake", args.ledger.resolve(), out/"staging.json", out/"blocking.json")
-    shutil.copytree(args.hero, scene, ignore=shutil.ignore_patterns(".godot"))
+    shutil.copytree(args.hero.resolve(), scene, ignore=parts(args.hero.resolve()))
     backdrop(args.scenery, scene)
     for file in args.extra:
         shutil.copyfile(file, scene/file.name)
-    call("take.py", "init", scene, out/"blocking.json", "--set", args.scenery)
+    call("take.py", "init", scene, out/"blocking.json", "--set", args.scenery, *(["--deck", args.deck] if deck else []))
     sheet = scene/"reference/stage.json"
-    stage = dress(json.loads(sheet.read_text("utf8")), args.actor, deck and args.deck_node, args.skin)
+    stage = dress(json.loads(sheet.read_text("utf8")), args.actor, args.skin, args.role, deck and args.deck, args.deck_node)
     sheet.write_text(json.dumps(stage, ensure_ascii=False, indent=1)+"\n", "utf8")
     check = call("take.py", "check", scene, "--out", out/"check", accept=(0, 2))
     report = dict(out=str(out), fit={k: fit.get(k) for k in ("median_px", "body_px", "by_point", "limb_ratio", "foot_gap_mm", "face_miss_deg", "edges")},
