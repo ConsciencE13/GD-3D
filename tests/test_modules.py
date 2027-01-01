@@ -18,7 +18,7 @@ import doctor
 
 # Не падают, но русский текст отказа пока уходит кодами \uXXXX. Файлы соседних потоков 0.6:
 # после их правок строку можно убрать.
-CP1252_WAITING = {"action.py", "design.py", "expression.py", "pose_fit.py", "rig_grasp.py", "route.py",
+CP1252_WAITING = {"action.py", "design.py", "expression.py", "pose_fit.py", "rig_grasp.py",
                   "toon.py", "web_profile.py"}
 
 
@@ -43,10 +43,12 @@ class Modules(unittest.TestCase):
                                   capture_output=True,encoding="utf8",env=dict(os.environ,PYTHONUTF8="1"))
             return done.returncode,done.stdout,done.stderr
         self.assertEqual(route.suggest("абракадабра"),[])
-        code,out,err = call("--task","абракадабра")
+        code,out,err = call("--task","абракадабра","--json")
         self.assertEqual((code,[m["module"] for m in json.loads(out)]),(0,route.names()))
         self.assertIn("Маршрут по словам не найден",err)
-        self.assertEqual(call("--task","Сделай комнату")[2],"")
+        self.assertEqual(call("--task","Сделай комнату")[1:],
+                         ("environment → references/environment.md: Окружение, масштаб, геометрия и глубина\n",""))
+        self.assertEqual([line.split(" → ")[0] for line in call()[1].splitlines()],route.names())
 
     def test_command_version_is_project_version(self):
         done = subprocess.run([sys.executable,"-B",str(route.ROOT/"scripts/gd.py"),"--version"],

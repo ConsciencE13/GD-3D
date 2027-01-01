@@ -3,12 +3,14 @@
 `take.py` играет карту кадров из `shotmap.py bake`. Свой обработчик позы для каждого ролика писать не нужно. Кадр вычисляется только из своего номера и PTS: порядок съёмки и пропуск кадров картинку не меняют.
 
 ```bash
-export GODOT4=/путь/к/godot
+export GODOT4=/путь/к/godot      # Windows обычно находит Godot сам
 python3 -B scripts/shotmap.py bake LEDGER staging.json blocking.json
 python3 -B scripts/take.py init PROJECT blocking.json --font FONT.ttf   # своя площадка: --set NAME, стопы на доске: --deck board
 # заполни PROJECT/reference/stage.json по списку todo
 python3 -B scripts/take.py check PROJECT --out QA                 # все кадры без рендера, экран не нужен
-xvfb-run -a python3 -B scripts/take.py render PROJECT try.rgb --frames 0 12 40-52 --width 360 --png TRY
+xvfb-run -a python3 -B scripts/take.py render PROJECT look.rgb --frames 0 12 40-52 --png LOOK
+xvfb-run -a python3 -B scripts/take.py render PROJECT try.rgb --width 360      # черновик всего плана
+python3 -B scripts/reel_export.py encode LEDGER try.rgb draft.mp4 --draft      # для likeness.py
 xvfb-run -a python3 -B scripts/take.py render PROJECT film.rgb
 python3 -B scripts/reel_export.py encode LEDGER film.rgb take.mp4
 ```
@@ -69,7 +71,7 @@ python3 -B scripts/reel_export.py encode LEDGER film.rgb take.mp4
 - `pole`: направление локтя в осях актёра. Канал `_pole` важнее.
 - `step`: `{"L": {"on": "board"}}`. `on` это `world` или предмет, который едет сам: доска, скейт, платформа. Ставится ключом `init --deck board`, для нескольких ролей `--deck lead=board guest=world`. Опора движется только каналами `pos` и `rot`: если её двигает скрипт площадки, стопы останутся на месте. Предмет в руке опорой быть не может.
 - `size` и `outline`: доли высоты кадра. `anchor`: left, center, right, top_left. `sharp` отключает сглаживание для пиксельного шрифта. Пустой `font` это встроенный шрифт Godot. Надпись ложится поверх цвета.
-- `hook`: скрипт проекта с `func sample(player, i)`. Вызывается после позы и до замера. Не копи в нём состояние.
+- `hook`: скрипт проекта с `func sample(player, i)`, путь вида `res://NAME.gd`. Вызывается после позы и до замера. Не копи в нём состояние.
 - Лишние кости уровней рига `hands` и `full` следуют за старыми после IK. Канал такой кости заменяет правило, `rig_follow` ослабляет его.
 
 ## Хват
@@ -83,13 +85,13 @@ python3 -B scripts/reel_export.py encode LEDGER film.rgb take.mp4
 
 ## Проверка
 
-`check` выходит с кодом 2, если опора дальше `--px`, рука не достала цель на `--reach-mm`, предмет отпущен дальше `--settle-mm`, кадр зависит от порядка или опора `_xy` осталась без точки в `points`. Опору, которую мерить не нужно, назови в `--skip`. Если опор `_xy` в карте нет совсем, `ok` говорит только о контактах: попадание в референс сверяй по кадрам. Опечатка в имени поля `stage.json` попадёт в `warnings`. С `--out` остаются `check.json`, `anchors.json`, `projected.json`, `trace.json`.
+`check` выходит с кодом 2, если опора дальше `--px`, рука не достала цель на `--reach-mm`, предмет отпущен дальше `--settle-mm`, кадр зависит от порядка или опора `_xy` осталась без точки в `points`. Опору, которую мерить не нужно, назови в `--skip`. Если опор `_xy` в карте нет совсем, `ok` говорит только о контактах: попадание в референс сверяй по кадрам. Опечатку в имени поля верхнего уровня, актёра или предмета покажет `warnings`. Вложенные поля (`reach.L`, `step.L`, `text`, `focus`, `points`) не проверяются: сверяй их с образцом. С `--out` остаются `check.json`, `anchors.json`, `projected.json`, `trace.json`.
 
 Проекция на `_xy` самой руки подтверждает только решатель. Похожесть, пересечение пальцев с предметом и перекрытия проверяй по кадрам.
 
 Окна Godot при `check` и `render` работают скрыто: без консоли и без захвата фокуса.
 
-`render` пишет RGB8 и `OUT.rgb.json` с номерами кадров и PTS. Для `encode` годится только полный набор в исходном размере (`ready_for_encode`). Длина ролика не ограничена, съёмка прерывается после 240 с без нового кадра.
+`render` пишет RGB8 и `OUT.rgb.json` с номерами кадров и PTS. Обычный `encode` берёт только полный набор в исходном размере (`ready_for_encode`); полный набор меньшей ширины кодируется ключом `--draft` и годится для сверки, не для сдачи. Длина ролика не ограничена, съёмка прерывается после 240 с без нового кадра.
 
 ## Границы
 
