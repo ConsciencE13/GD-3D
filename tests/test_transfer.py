@@ -5,6 +5,8 @@ import sys
 import tempfile
 import unittest
 import zipfile
+from unittest.mock import patch
+import zlib
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 from transfer import MANIFEST, name_key, pack, verify_pack
@@ -32,6 +34,12 @@ class TransferTests(unittest.TestCase):
                     look={}, set="set", actors=[dict(id="lead", cast="lead", path=[[0,0,0,0,0]])],
                     shots=[dict(at=0, eye=[0,1,3], aim=[0,1,0], fov=40)])
         (self.p/"take.json").write_text(json.dumps(take))
+
+    def test_broken_stream_is_a_plain_refusal(self):
+        pack(self.p, self.out)
+        with patch("transfer.hashlib.file_digest", side_effect=zlib.error("invalid block type")), \
+                self.assertRaisesRegex(ValueError, "Invalid ZIP"):
+            verify_pack(self.out)
 
     def test_round_trip(self):
         info = pack(self.p, self.out)

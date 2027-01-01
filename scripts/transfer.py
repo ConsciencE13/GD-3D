@@ -7,6 +7,7 @@ import os
 from pathlib import Path, PureWindowsPath
 import tempfile
 import zipfile
+import zlib
 
 from cast import read, valid_id
 from timeline import need, validate
@@ -70,7 +71,7 @@ def verify_pack(path):
                     checksum = hashlib.file_digest(stream, "sha256").hexdigest()
                 need(checksum == digest, f"Checksum mismatch: {name}")
         return {"archive": str(path), "files": len(data), "verified": True, "sha256": sha(path)}
-    except (zipfile.BadZipFile, NotImplementedError, EOFError) as err:
+    except (zipfile.BadZipFile, NotImplementedError, EOFError, zlib.error) as err:
         raise ValueError(f"Invalid ZIP: {path}") from err
 
 
