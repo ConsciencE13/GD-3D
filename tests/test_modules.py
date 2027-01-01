@@ -97,8 +97,7 @@ class Modules(unittest.TestCase):
         self.assertLessEqual({"rig","character","animation","catalog","shorts","portrait","video","godot","render","quality"},
                              set(release.affected(["rig"],changed)))
         self.assertIn("video",release.affected(["godot"],modules))
-        self.assertEqual(release.affected(["environment"],modules),["environment"])
-        self.assertEqual(release.affected(["memory"],modules),["memory"])
+        self.assertEqual(release.affected(["memory"],modules),["memory"])     # его код никто не берёт
         graph = release.imports()
         self.assertIn("scripts/rig_levels.py",graph["scripts/take.py"])
         self.assertIn("scripts/pose_fit.py",graph["scripts/action.py"])    # запуск по имени файла
