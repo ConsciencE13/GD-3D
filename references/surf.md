@@ -6,12 +6,12 @@
 
 ```bash
 python -B scripts/gd.py init PROJECT --set surf                     # новый проект с площадкой
-python -B scripts/take.py init PROJECT blocking.json --set surf
+python -B scripts/take.py init PROJECT blocking.json --set surf --deck board
 ```
 
 Если проект уже есть (например, собран через `studio.py`), скопируй в него `assets/surf/*.gd`, `*.gdshader` и `surf_keys.json`, затем запусти `take.py init`.
 
-В `PROJECT/reference/stage.json` задай у предмета `board` поле `"node": "Props/Board"` (каналы `board.pos`, `board.rot`). `PROJECT/board.png` это рисунок доски, необязателен: без него доска гладкая розовая. Дальше по [take_player](take_player.md).
+Доску двигают каналы `board.pos` и `board.rot`, узел `Props/Board` находится по имени сам. Стопы ставит на неё `--deck board`. `PROJECT/board.png` это рисунок доски, необязателен: без него доска гладкая розовая. Дальше по [take_player](take_player.md).
 
 ## Исходник по кадрам
 

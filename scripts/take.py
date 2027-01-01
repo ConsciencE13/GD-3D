@@ -88,7 +88,7 @@ def names(doc):
     return out
 
 
-def inspect(doc, stage, bank=None, shapes=()):
+def inspect(doc, stage, bank=None, shapes=(), seats=None):
     """Everything that can be refused before the engine starts."""
     tracks, count = doc["tracks"], len(doc["pts"])
     need(doc["version"] == 1 and count and all(len(v) == count for v in tracks.values()),
@@ -145,6 +145,12 @@ def inspect(doc, stage, bank=None, shapes=()):
         for on in parents[1:]:
             who, _, bone = on.partition(".")
             need(who in actors and bone in bones[who], f"{key}.parents: ожидается АКТЁР.КОСТЬ, получено {on}")
+        for on, grip in row.get("grip", {}).items():
+            need(on in parents[1:], f"{key}.grip.{on}: такого родителя нет в {key}.parents")
+            if isinstance(grip, str):
+                need(on[-7:] in (".Hand.L", ".Hand.R"), f"{key}.grip.{on}: имя формы годится только для Hand.L и Hand.R")
+                need(seats is None or grip in seats, f"{key}.grip.{on}: формы {grip} нет в hands.json проекта, место предмета неизвестно. "
+                     f"Есть: {', '.join(seats or ())}. Своё место задай числами {{at, rot}}")
         need(number(row.get("settle", 0)) and row.get("settle", 0) >= 0, f"{key}.settle: нужно число от 0")
         for v in tracks.get(key+".parent", []):
             need(v is None or (v[0] == int(v[0]) and 0 <= v[0] < len(parents)),
@@ -154,6 +160,20 @@ def inspect(doc, stage, bank=None, shapes=()):
     for key, row in texts.items():
         need(row.get("anchor", "center") in ("left", "center", "right", "top_left"), f"text.{key}: неизвестный anchor")
     return found
+
+
+FIELDS = {"": "version set look actors props points text focus hook note",
+          "actors": "cast scale clip skin reach step hands rig_follow note", "props": "node parents settle grip note"}
+
+
+def strangers(stage):
+    """Misspelled fields would be ignored by the player without a word."""
+    out = []
+    for group, known in FIELDS.items():
+        rows = stage.get(group, {}).items() if group else [("", stage)]
+        for key, row in rows:
+            out += [f"stage.json: плеер не знает поле {'.'.join(filter(None, (group, key, k)))}" for k in row if k not in known.split()]
+    return out
 
 
 def resets(doc, stage):
@@ -267,8 +287,9 @@ def draft(doc, project, old, scenery):
     for who in found["actor"]:
         role = next((a for a in take.get("actors", []) if a["id"] == who), {})
         row = role.get("cast") or (who if who in bank else next(iter(bank)) if len(bank) == 1 else "")
-        stage["actors"].setdefault(who, dict(cast=row, scale=role.get("scale", 1), clip="Stand",
+        known = stage["actors"].setdefault(who, dict(cast=row, scale=role.get("scale", 1), clip="Stand",
                                              reach={s: dict(tip=[0, 0, 0]) for s in "LR"}))
+        known["cast"] = known.get("cast") or row        # Героя могли добавить после первого init.
         if f"{who}.hand.L" in doc["tracks"] or f"{who}.hand.R" in doc["tracks"]:
             stage["actors"][who].setdefault("hands", ["clip", "relaxed", "grip", "pinch", "point", "fist"])
     hands = [f"{who}.Hand.{s}" for who in stage["actors"] for s in "LR"]
@@ -280,14 +301,18 @@ def draft(doc, project, old, scenery):
 
 
 def hand_shapes(project):
-    """Built-in hand shapes plus the ones rig_grasp.py saved into the project."""
+    """Finger poses of the project first: the player takes the seat of a held object from the same file. The skill adds the rest."""
     path = project/"hands.json"
-    book = (shotmap.read(path) if path.is_file() else {}) | rig_levels.hand_book()
+    own, skill = shotmap.read(path) if path.is_file() else {}, rig_levels.hand_book()
+    book = skill | own
+    changed = [k for k in own if k != "note" and k in skill and own[k] != skill[k]]
     for name, item in book.items():
         need(name == "note" or isinstance(item, dict) and ("bones" in item or "steps" in item),
              f"{path}: у формы {name} нет bones. Собери её заново: rig_grasp.py")
-    return {k: rig_levels.hand_shape(k, ".R", book=book) | rig_levels.hand_shape(k, ".L", book=book)
-            for k in book if k != "note"}
+    shapes = {k: rig_levels.hand_shape(k, ".R", book=book) | rig_levels.hand_shape(k, ".L", book=book)
+              for k in book if k != "note"}
+    return shapes, [f"Формы кисти {', '.join(changed)} взяты из hands.json проекта, в навыке они другие. "
+                    "Нужны новые: перенеси эти записи из assets/template/hands.json, повтори init --update и сверь предмет в руке"] if changed else []
 
 
 def init(project, blocking, scenery=None, font=None, update=False, deck=None):
@@ -307,7 +332,7 @@ def init(project, blocking, scenery=None, font=None, update=False, deck=None):
     feet, notes = footing(doc, project, stage, deck, fresh)
     if font:
         need(font.suffix.lower() in (".ttf", ".otf", ".woff", ".woff2", ".fnt") and font.is_file(), f"Не шрифт: {font}")
-    shapes = hand_shapes(project) if rig_levels else None
+    shapes, hands = hand_shapes(project) if rig_levels else (None, [])
     dest.mkdir(exist_ok=update)
     for name in FILES:
         shutil.copyfile(SOURCE/name, dest/name)
@@ -326,7 +351,7 @@ def init(project, blocking, scenery=None, font=None, update=False, deck=None):
     todo += [f"впиши текст text.{k}.text" for k, v in stage["text"].items() if v.get("text") == k]
     todo += feet
     return dict(project=str(project), created=made, stage=str(dest/"stage.json"), frames=len(doc["pts"]),
-                unused=names(doc)["unused"], todo=todo, notes=notes, warnings=unseen(project, stage))
+                unused=names(doc)["unused"], todo=todo, notes=notes, warnings=[*hands, *unseen(project, stage)])
 
 
 def load(project):
@@ -337,7 +362,8 @@ def load(project):
     for row in stage.get("actors", {}).values():
         need(row.get("cast") in bank, f"Нет актёра {row.get('cast')!r} в cast.json")
     shapes = shotmap.read(folder/"hands.json") if (folder/"hands.json").is_file() else {}
-    found = inspect(doc, stage, bank, shapes)
+    seats = [k for k in shotmap.read(project/"hands.json") if k != "note"] if (project/"hands.json").is_file() else []
+    found = inspect(doc, stage, bank, shapes, seats)
     need(not stage.get("set") or (project/(stage["set"]+".gd")).is_file(), f"Нет площадки {stage['set']}.gd")
     need(not stage["props"] or stage.get("set"), "Для предметов укажи set в stage.json")
     for key, row in stage["text"].items():
@@ -397,7 +423,7 @@ def launch(project, tmp, job, frames=0, size=0):
     return shotmap.read(Path(job["report"]))
 
 
-def check(project, px=5., reach_mm=5., settle_mm=20., out=None):
+def check(project, px=5., reach_mm=5., settle_mm=20., out=None, skip=()):
     doc, stage, found = load(project)
     if out:
         gd.empty_dir(out)
@@ -409,7 +435,10 @@ def check(project, px=5., reach_mm=5., settle_mm=20., out=None):
     target = dict(doc, tracks={k: v for k, v in doc["tracks"].items() if k not in loose})
     anchors = shotmap.compare(target, data["projected"], px)
     reach = {k: dict(mm=round(v[0]*1000, 3), frame=int(v[1])) for k, v in data["misses"].items()}
-    problems = [f"{k}: {'нога' if '.step.' in k else 'рука'} не достаёт {v['mm']} мм, кадр {v['frame']}" for k, v in reach.items() if v["mm"] > reach_mm]
+    need(set(skip) <= set(found["anchors"]), f"--skip: нет опоры {', '.join(sorted(set(skip)-set(found['anchors'])))} в карте")
+    problems = [f"{k}: опора не измерена, нет points.{k}: {{on, at}} в stage.json. Не нужна: check --skip {k}"
+                for k in loose if k not in skip]
+    problems += [f"{k}: {'нога' if '.step.' in k else 'рука'} не достаёт {v['mm']} мм, кадр {v['frame']}" for k, v in reach.items() if v["mm"] > reach_mm]
     lost = sorted({k.split(".")[0] for k, v in reach.items() if ".step." in k and v["mm"] > reach_mm
                    and stage["actors"][k.split(".")[0]].get("step", {}).get(k[-1], {}).get("on", "world") == "world"})
     if lost and supports(doc):
@@ -425,9 +454,12 @@ def check(project, px=5., reach_mm=5., settle_mm=20., out=None):
         problems.append(f"Опоры без проекции: {len(anchors['missing'])}")
     if data["order_drift"] > 1e-5:
         problems.append(f"Кадр зависит от порядка: {data['order_drift']}")
+    notes, warnings = resets(doc, stage), [*strangers(stage), *unseen(project, stage)]
+    if not found["anchors"]:
+        notes.append("В карте нет опор _xy: попадание в референс не измерялось, сверяй кадры")
     report = dict(ok=not problems, problems=problems, frames=len(doc["pts"]), anchors_checked=anchors["checked"],
                   worst=anchors["worst"], reach=reach, runs=data["runs"], order_drift=data["order_drift"],
-                  unmeasured=loose, unused=found["unused"], notes=resets(doc, stage), warnings=unseen(project, stage), visual_review="pending")
+                  unmeasured=loose, unused=found["unused"], notes=notes, warnings=warnings, visual_review="pending")
     if out:
         out.mkdir()
         for name, value in (("check.json", report), ("anchors.json", anchors),
@@ -501,6 +533,7 @@ def main():
     a.add_argument("--px", type=float, default=5.)
     a.add_argument("--reach-mm", type=float, default=5.)
     a.add_argument("--settle-mm", type=float, default=20.)
+    a.add_argument("--skip", nargs="+", default=[], metavar="ОПОРА", help="каналы _xy, которые мерить не нужно")
     a.add_argument("--out", type=Path, help="новая папка для отчётов")
     a = sub.add_parser("render", help="точные кадры RGB8 для reel_export.py encode")
     a.add_argument("project", type=Path)
@@ -513,7 +546,7 @@ def main():
     if args.cmd == "init":
         return init(project, args.blocking.resolve(), args.scenery, args.font, args.update, args.deck), 0
     if args.cmd == "check":
-        report = check(project, args.px, args.reach_mm, args.settle_mm, args.out and args.out.resolve())
+        report = check(project, args.px, args.reach_mm, args.settle_mm, args.out and args.out.resolve(), args.skip)
         return report, 0 if report["ok"] else 2
     return render(project, args.out.resolve(), args.frames, args.width, args.png and args.png.resolve()), 0
 
