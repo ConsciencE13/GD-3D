@@ -1,7 +1,7 @@
 shader_type spatial;
 // Волна одним листом: передний план, стена, гребень, тыл и море до берега.
 // UV.x поперёк кадра -1..1, UV.y вдоль профиля 0..3. Всё от clock_s и ключей, состояния нет.
-render_mode unshaded, cull_disabled, shadows_disabled;
+render_mode unshaded, cull_disabled, shadows_disabled, depth_draw_never;
 const int MARKS = 16;
 uniform float clock_s;
 uniform float crest[5];          // высота гребня, м, в узлах x = -2s, -s, 0, s, 2s
@@ -23,7 +23,7 @@ uniform sampler2D cloud : filter_linear_mipmap_anisotropic, repeat_enable;
 uniform sampler2D ripple : filter_linear_mipmap_anisotropic, repeat_enable;
 uniform sampler2D mirror : filter_linear, repeat_disable;
 uniform float mirror_on = 0.0;
-uniform vec3 deep = vec3(.071, .268, .283);
+uniform vec3 deep = vec3(.078, .292, .302);
 uniform vec3 mid = vec3(.062, .418, .396);
 uniform vec3 top = vec3(.225, .525, .468);
 uniform vec3 far_tint = vec3(.52, .575, .545);
@@ -113,8 +113,9 @@ void fragment() {
 	// Рябь: два слоя, вытянуты поперёк. На стене мельче и слабее.
 	vec2 r1 = texture(ripple, m*vec2(.17, .50)+vec2(clock_s*.03, 0.)).rg*2.-1.;
 	vec2 r2 = texture(ripple, m*vec2(.44, 1.15)+vec2(.37, clock_s*.07)).rg*2.-1.;
-	float calm = mix(.30, 1., flat_);
+	float calm = mix(.24, .62, flat_);
 	vec2 r = (r1*1.15+r2*.5)*calm;
+	float away_near = smoothstep(5., 9., dist);
 	vec3 side = normalize(cross(vec3(0., 1., 0.), n)+vec3(1e-4, 0., 0.));
 	vec3 upn = cross(n, side);
 	vec3 nn = normalize(n + side*r.x*.35 + upn*r.y*.75);
@@ -124,12 +125,26 @@ void fragment() {
 	c *= .84+.32*soft2;
 	c += vec3(.03, .075, .06)*smoothstep(.70, .97, v)*smoothstep(.35, .75, soft);
 	// Струи вверх по стене: вода тянется к гребню.
-	float pull = texture(feather, vec2(m.x*.55+.10*m.y, m.y*.13)).r*.6+texture(feather, vec2(m.x*1.6+.3*m.y, m.y*.31)+.4).r*.4;
-	c += vec3(.10, .13, .115)*(pull-.48)*(1.-flat_)*smoothstep(.1, .5, v);
+	float pull = texture(feather, vec2(m.x*.55+.35*m.y, m.y*.16-.10*m.x)).r*.6+texture(feather, vec2(m.x*1.1+.6*m.y, m.y*.31)+.4).r*.4;
+	c += vec3(.030, .046, .042)*(pull-.48)*(1.-flat_)*smoothstep(.1, .5, v);
+	// Внутри трубы струи гнутся дугой вокруг её оси и светлеют к губе.
+	float barrel = smoothstep(.1, .7, curl[3]);
+	if (barrel > 0.) {
+		vec2 o = w.xy-vec2(.05, .25);
+		float ro = length(o*vec2(.80, 1.)), an = atan(o.x, o.y);
+		float arcs = texture(feather, vec2(ro*1.15+.12*sin(an*2.), an*.30-clock_s*.22)).r*.6+texture(feather, vec2(ro*2.7, an*.55-clock_s*.35)+.3).r*.4-.54;
+		float near_lip = smoothstep(.45, 1.15, ro)*smoothstep(-.9, .5, an)*(1.-flat_*.7);
+		c += vec3(.28, .32, .29)*max(arcs, -.10)*near_lip*barrel;
+		c += vec3(.060, .085, .075)*smoothstep(.75, 1.2, ro)*smoothstep(-.7, .7, an)*barrel*(1.-flat_);
+	}
 	// Светлые и тёмные штрихи ряби.
 	float streak = r.y;
-	c += vec3(.13, .135, .125)*smoothstep(.10, .62, streak)*mix(.30, .95, flat_);
-	c *= 1.-.30*smoothstep(.05, .6, -streak)*mix(.5, 1., flat_);
+	c += vec3(.10, .105, .095)*smoothstep(.06, .50, streak)*mix(.30, .80, flat_);
+	c *= 1.-.20*smoothstep(.05, .5, -streak)*mix(.5, 1., flat_);
+	// Крупные косые отблески неба на спокойной воде, сильнее к солнцу справа.
+	vec2 slant = vec2(m.x*.50+m.y*.16, m.y*1.25-m.x*.42);
+	float shine = texture(cloud, slant*vec2(.30, .66)+.15).r*.62+texture(cloud, slant*vec2(.85, 2.1)+.6).r*.38;
+	c = mix(c, vec3(.47, .45, .39), smoothstep(.50, .74, shine)*flat_*mix(.16, .62, smoothstep(-.3, .9, w.x))*(1.-away_near));
 	float fr = pow(1.-max(dot(nn, eye), 0.), 4.);
 	c = mix(c, vec3(.60, .62, .58), clamp(fr*.55, 0., .5));
 	c = mix(c, vec3(.60, .585, .50)*(.9+.3*soft), smoothstep(2.05, 2.6, q.y/1.15)*.35);
@@ -186,4 +201,5 @@ void fragment() {
 	gl *= 1.-smoothstep(.55, .9, n.y);
 	c += vec3(1., .86, .62)*smoothstep(.40, .49, s1*(.72+.5*gl))*gl;
 	ALBEDO = clamp(c, 0., 1.);
+	ALPHA = 1.;		// слой без записи глубины, порядок рядов задаёт surf.gd
 }
