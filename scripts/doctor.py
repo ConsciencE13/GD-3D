@@ -19,7 +19,7 @@ def diagnose(requested, offline=False):
                 raise ValueError(f"{name}: missing {pattern}")
     imports = {"numpy": {"character","rig","video","render"},
                "PIL": {"character","video","render","directing","rig"},
-               "jsonschema": {"quality","directing","animation","character"},
+               "jsonschema": {"quality","directing","animation","character","video"},
                "av": {"video","render"}}
     for package, users in imports.items():
         if users.intersection(rows):
@@ -43,7 +43,7 @@ def diagnose(requested, offline=False):
     if "quality" in rows:
         from validate import validators
         report["schemas"] = list(validators())
-    for key,schema in (("character","design"),("animation","contacts")):
+    for key,schema in (("character","design"),("animation","contacts"),("video","shotmap")):
         if key in rows:
             from jsonschema import Draft202012Validator
             data=json.loads((ROOT/"schemas"/(schema+".schema.json")).read_text("utf8"))
@@ -53,7 +53,7 @@ def diagnose(requested, offline=False):
         import board
         board.Draft202012Validator.check_schema(board.SCHEMA)
         report.setdefault("schemas",[]).append("storyboard")
-    if "render" in rows:
+    if "render" in rows or "video" in rows:
         import av
         report["encode"] = [av.Codec(k,"w").name for k in ("libx264","aac")]
     if "godot" in rows:

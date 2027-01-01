@@ -1,11 +1,15 @@
 {
-  "version": "1.5.0",
-  "goal": "Новый герой по описанию, варианты, листы, ракурсы, лицо и сетка",
+  "version": "1.6.0",
+  "goal": "Герой по описанию и листам, лицо, сетка, мимика и взгляд",
   "requires": {
     "rig": 1
   },
   "owns": [
     "references/character.md",
+    "references/expression.md",
+    "assets/expression/*",
+    "scripts/expression*.py",
+    "tests/test_expression*.py",
     "recipes/design.json",
     "schemas/design.schema.json",
     "scripts/design.py",
@@ -65,6 +69,7 @@
   ],
   "match": [
     "персонаж",
+    "мимик|моргани|морга(ть|ет)|бров[ияь]|взгляд|прищур|подмиг|губ[аыуе]?\\b|лицево[йму]|rhubarb|audio2face|липсинк|lip.?sync|визем",
     "геро",
     "лиц[оауе]",
     "лист[ауоы]",

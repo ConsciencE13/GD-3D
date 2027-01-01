@@ -1,11 +1,21 @@
 {
-  "version": "1.0.0",
-  "goal": "Покадровый разбор и сравнение видео",
+  "version": "1.1.1",
+  "goal": "Покадровая постановка по видео, перенос PTS, контроль проекций, выпуск и сверка MP4",
   "requires": {},
   "owns": [
     "references/video.md",
     "scripts/reel.py",
-    "tests/test_reel.py"
+    "tests/test_reel.py",
+    "scripts/shotmap.py",
+    "scripts/reel_export.py",
+    "assets/reference/shot_clock.gd",
+    "assets/reference/performance_mouth.gd",
+    "assets/reference/performance_mouth.gdshader",
+    "schemas/shotmap.schema.json",
+    "recipes/shotmap.json",
+    "tests/test_shotmap.py",
+    "references/reference_take.md",
+    "references/mouth_geometry.md"
   ],
   "match": [
     "разбери.*(видео|ролик|mp4)",
@@ -15,6 +25,14 @@
     "анализ.*видео",
     "сверь.*(ролик|видео)",
     "reel",
-    "scan"
+    "scan",
+    "кадр (в|за) кадр",
+    "кадр.{0,4}кадр",
+    "по (видео)?референс",
+    "(повтор|перенес|воссозда|сравни).*(референс|ролик|оригинал)",
+    "один (в|к) один",
+    "shotmap",
+    "vfr",
+    "frame.by.frame"
   ]
 }

@@ -1,0 +1,18 @@
+{
+  "version": 1,
+  "roles": {
+    "lead": {
+      "profile": "kate",
+      "side": 1,
+      "strength": 0.85,
+      "beats": [
+        {"frame": 0,  "pose": "listen", "gaze": [-0.28, 0.08], "ms": 0},
+        {"frame": 9,  "pose": "notice", "gaze": [0.57, -0.24], "ms": 230},
+        {"frame": 21, "pose": "doubt", "gaze": [0.38, 0.10], "ms": 380},
+        {"frame": 37, "pose": "warm", "gaze": [0.18, -0.06], "ms": 470},
+        {"frame": 59, "pose": "rest", "gaze": [0.00, 0.00], "ms": 350}
+      ],
+      "blinks": [34, 62]
+    }
+  }
+}

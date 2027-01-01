@@ -1,0 +1,12 @@
+{
+  "version": 1,
+  "tracks": {
+    "lead.gaze": [{"mode": "smooth", "keys": [[0, -0.28, 0], [4, 0.28, 0.05], [7, 0.31, 0.06]]}],
+    "lead.blink": [{"keys": [[0, 0], [2, 1], [3, 0.76], [5, 0]]}],
+    "lead.mouth_xy": [{"keys": [[0, 0.41, 0.36], [7, 0.44, 0.38]]}],
+    "cup.rim_xy": [{"mode": "smooth", "keys": [[0, 0.45, 0.52], [4, 0.51, 0.62], [7, 0.51, 0.62]]}],
+    "cup.held": [{"mode": "hold", "keys": [[0, 1], [5, 0], [7, 0]]}],
+    "back.lamp_xy": [{"mode": "hold", "keys": [[0, 0.72, 0.25], [7, 0.72, 0.25]]}]
+  },
+  "events": [[2, "blink"], [4, "cup lands"], [5, "fingers release"]]
+}

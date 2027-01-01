@@ -1,0 +1,150 @@
+"""Bake separate, sparse performance channels on the original video clock."""
+import argparse
+from bisect import bisect_right
+from fractions import Fraction as F
+import json
+import math
+from pathlib import Path
+import sys
+
+from jsonschema import Draft202012Validator
+from reel import check_cuts, write
+
+ROOT = Path(__file__).resolve().parents[1]
+SCHEMA = json.loads((ROOT / "schemas/shotmap.schema.json").read_text("utf-8"))
+
+
+def read(path):
+    def unique(pairs):
+        obj = dict(pairs)
+        if len(obj) != len(pairs):
+            raise ValueError(f"Duplicate JSON key in {path}")
+        return obj
+    return json.loads(path.read_text("utf-8-sig"), object_pairs_hook=unique)
+
+
+def clock(meta):
+    times = [F(t) for t in meta["pts"]]
+    end = F(meta["duration"])
+    if (not times or times[0] != 0 or len(times) != meta["count"] or
+            any(a >= b for a, b in zip(times, times[1:] + [end]))):
+        raise ValueError("Invalid relative frame times or last duration")
+    check_cuts(meta["cuts"], len(times))
+    if meta["cut_source"] != "manual":
+        raise ValueError("Review the cut candidates and rerun scan with --cuts first")
+    return times, end
+
+
+def bake(meta, plan):
+    error = next(Draft202012Validator(SCHEMA).iter_errors(plan), None)
+    if error:
+        raise ValueError(f"{error.json_path}: {error.message}")
+    ts, end = clock(meta)
+    n, cuts = len(ts), meta["cuts"]
+    shot = [bisect_right(cuts, i) for i in range(n)]
+    values = {}
+    review = {0, n-1, *cuts, *(i-1 for i in cuts)}
+    for name, runs in plan["tracks"].items():
+        rows = values[name] = [None]*n
+        size = len(runs[0]["keys"][0])
+        if name.endswith("_xy") and size != 3:
+            raise ValueError(f"{name}: expected frame, x, y")
+        last = -1
+        for run in runs:
+            keys, mode = run["keys"], run.get("mode", "linear")
+            lo = keys[0][0]
+            for key in keys:
+                i, *row = key
+                if (type(i) is not int or not last < i < n or len(key) != size or
+                        not all(math.isfinite(x) for x in row)):
+                    raise ValueError(f"{name}: invalid or overlapping key {key}")
+                if shot[lo] != shot[i]:
+                    raise ValueError(f"{name}: split the segment at the cut before {i}")
+                rows[i] = row
+                last = i
+                review.add(i)
+            for (a, *left), (b, *right) in zip(keys, keys[1:]):
+                for i in range(a+1, b):
+                    t = float((ts[i]-ts[a]) / (ts[b]-ts[a]))
+                    if mode == "hold":
+                        t = 0.
+                    elif mode == "smooth":
+                        t = t*t*(3-2*t)
+                    rows[i] = [x+(y-x)*t for x, y in zip(left, right)]
+    events = plan.get("events", [])
+    for i, name in events:
+        if type(i) is not int or not 0 <= i < n:
+            raise ValueError(f"Event {name} is outside the video")
+        review.update(range(max(0, i-1), min(i+2, n)))
+    return dict(version=1, source_sha256=meta["sha256"], pts=list(map(float, ts)),
+                duration=float(end), size=meta["size"], shot=shot, tracks=values,
+                events=events, review=sorted(review))
+
+
+def compare(doc, measured, tolerance):
+    """Compare only specified screen anchors. Report missing observations separately."""
+    if not math.isfinite(tolerance) or tolerance < 0:
+        raise ValueError("Expected a nonnegative pixel tolerance")
+    w, h = doc["size"]
+    count = len(doc["pts"])
+    if (not isinstance(measured, dict) or measured.get("source_sha256") != doc["source_sha256"]
+            or measured.get("size") != doc["size"] or len(measured.get("pts",[])) != count
+            or not all(math.isclose(a,b,rel_tol=0.,abs_tol=1e-10)
+                       for a,b in zip(measured.get("pts",[]), doc["pts"]))):
+        raise ValueError("Projection and target clocks, size or source differ")
+    errors, missing, checked = [], [], 0
+    summary = {}
+    for name, target in doc["tracks"].items():
+        if not name.endswith("_xy"):
+            continue
+        obs = measured["tracks"].get(name, [None]*count)
+        if not isinstance(obs, list) or len(obs) != count or len(target) != count:
+            raise ValueError(f"{name}: one observation slot per frame required")
+        for i, (a,b) in enumerate(zip(target, obs)):
+            if a is None:
+                continue
+            if b is None:
+                missing.append([i, name])
+                continue
+            if (not isinstance(b, list) or len(b) != 2 or
+                    not all(type(v) in (int,float) and math.isfinite(v) for v in b)):
+                raise ValueError(f"Invalid projection: {name} at {i}")
+            delta = math.hypot((b[0]-a[0])*w, (b[1]-a[1])*h)
+            checked += 1
+            if name not in summary or delta > summary[name]["max_px"]:
+                summary[name] = dict(max_px=delta, frame=i)
+            if delta > tolerance:
+                errors.append(dict(frame=i, shot=doc["shot"][i], track=name, px=delta))
+    return dict(checked=checked, missing=missing, outside=errors, worst=summary,
+                within_tolerance=bool(checked and not errors and not missing), visual_review="pending")
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    sub = parser.add_subparsers(dest="cmd", required=True)
+    build = sub.add_parser("bake")
+    build.add_argument("ledger", type=Path)
+    build.add_argument("plan", type=Path)
+    qa = sub.add_parser("check")
+    qa.add_argument("baked", type=Path)
+    qa.add_argument("measured", type=Path)
+    qa.add_argument("--px", type=float, required=True)
+    for item in [qa,build]:
+        item.add_argument("dest", type=Path)
+    args = parser.parse_args()
+    if args.cmd == "bake":
+        doc = bake(read(args.ledger / "timing.json"), read(args.plan))
+        write(args.dest, doc)
+        print(len(doc["pts"]), "frames,", len(doc["tracks"]), "tracks")
+        return 0
+    report = compare(read(args.baked), read(args.measured), args.px)
+    write(args.dest, report)
+    print(report["checked"], "measured,", len(report["missing"]), "missing,", len(report["outside"]), "outside")
+    return 0 if report["within_tolerance"] else 2
+
+
+if __name__ == "__main__":
+    try:
+        sys.exit(main())
+    except (OSError, ValueError, KeyError, TypeError, OverflowError, ZeroDivisionError) as exc:
+        sys.exit(f"shotmap: {exc}")
