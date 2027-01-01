@@ -14,6 +14,7 @@ LOOKS=HOME/"assets"/"looks"
 HEX=re.compile(r"#[0-9a-fA-F]{6}\Z")
 IDS=re.compile(r"[A-Za-z0-9_-]{1,40}\Z")
 FIELDS=("lights","plates","crowd","captions")
+LOOK_ONLY=("preset","surface","objects","texel_mm","finish","finish_keys","env")
 MOTIONS=("idle","walk","cheer")
 LAMP_LIMIT=8    # Compatibility: предел ламп на одну сетку по умолчанию
 MOUNT='''    if not headless and FileAccess.file_exists("res://looks/look.gd"):
@@ -169,6 +170,19 @@ def validate_spec(spec,project):
         check(book)
     return notes
 
+def unseen(project,stage):
+    """Что из стиля не увидит плеер дубля по референсу: он берёт из look только skin, msaa, grade, dither и pixel."""
+    project=Path(project)
+    take=read(project/"take.json") if (project/"take.json").is_file() else {}
+    own=[project/(stage.get("set","")+".gd")] if stage.get("set") else []
+    if stage.get("hook"):
+        own.append(project/stage["hook"].removeprefix("res://"))
+    if any(p.is_file() and "looks/look.gd" in p.read_text("utf-8-sig") for p in own):
+        return []       # Площадка или hook подключили стиль сами.
+    both=(take.get("look") or {},stage.get("look") or {})
+    lost=["look."+k for k in LOOK_ONLY if any(look.get(k) for look in both)]+[k for k in FIELDS if take.get(k)]
+    return [f"Стиль не попадёт в дубль по референсу: плеер не читает {', '.join(lost)}. Подключи его через hook, см. references/looks.md"] if lost else []
+
 def connect(text):
     """Три вставки в копию film.gd проекта. Оригинал шаблона не трогаем."""
     if "looks/look.gd" in text:
@@ -202,7 +216,9 @@ def install(project,join=False,name=None,refresh=False):
         take=read(project/"take.json")
         take["look"].update(preset=name,grade=0,dither=0,pixel=1)
         (project/"take.json").write_text(json.dumps(take,ensure_ascii=False,indent=2),"utf8")
-    return dict(project=str(project),files=sum(1 for p in target.rglob("*") if p.is_file()),connected="looks/look.gd" in text,look=name)
+    sheet=project/"reference"/"stage.json"
+    return dict(project=str(project),files=sum(1 for p in target.rglob("*") if p.is_file()),connected="looks/look.gd" in text,look=name,
+                warnings=unseen(project,read(sheet)) if sheet.is_file() else [])
 
 def main():
     p=argparse.ArgumentParser(description=__doc__)

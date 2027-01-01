@@ -103,6 +103,8 @@ def adjust(model, bone, *, box=None, target=None, amount=None, tint=None, out=No
 
 
 if __name__=="__main__":
+    for stream in (sys.stdout, sys.stderr):
+        stream.reconfigure(encoding="utf-8", errors="backslashreplace")
     p=argparse.ArgumentParser(description=__doc__)
     p.add_argument("model",type=Path)
     p.add_argument("--bone",required=True,choices=NAMES)

@@ -79,6 +79,17 @@ def hermite(t, span, a, b, ma, mb):
     return min(max(value, min(a, b)), max(a, b))  # Rounding only. The curve itself is monotone.
 
 
+def upright(meta):
+    """Отказать до разметки и съёмки: такой дубль reel_export.py encode всё равно не примет."""
+    width, height = meta["size"]
+    if meta.get("rotation"):
+        raise ValueError(f"Ролик повёрнут метаданными на {meta['rotation']}°, дубль по нему ляжет боком. "
+                         "Сохрани прямую копию (например, ffmpeg -i ролик.mp4 копия.mp4) и разметь заново уже её")
+    if width % 2 or height % 2:
+        raise ValueError(f"Кадр нечётного размера {width}x{height}, такой дубль не закодировать. "
+                         "Обрежь копию ролика до чётных сторон и разметь заново уже её")
+
+
 def bake(meta, plan):
     error = next(Draft202012Validator(SCHEMA).iter_errors(plan), None)
     if error:
@@ -198,17 +209,23 @@ def main():
         item.add_argument("dest", type=Path)
     args = parser.parse_args()
     if args.cmd == "bake":
-        doc = bake(read(args.ledger / "timing.json"), read(args.plan))
+        meta = read(args.ledger / "timing.json")
+        upright(meta)
+        doc = bake(meta, read(args.plan))
+        args.dest.parent.mkdir(parents=True, exist_ok=True)
         write(args.dest, doc)
         print(len(doc["pts"]), "frames,", len(doc["tracks"]), "tracks")
         return 0
     report = compare(read(args.baked), read(args.measured), args.px)
+    args.dest.parent.mkdir(parents=True, exist_ok=True)
     write(args.dest, report)
     print(report["checked"], "measured,", len(report["missing"]), "missing,", len(report["outside"]), "outside")
     return 0 if report["within_tolerance"] else 2
 
 
 if __name__ == "__main__":
+    for stream in (sys.stdout, sys.stderr):
+        stream.reconfigure(encoding="utf-8", errors="backslashreplace")
     try:
         sys.exit(main())
     except (OSError, ValueError, KeyError, TypeError, OverflowError, ZeroDivisionError) as exc:

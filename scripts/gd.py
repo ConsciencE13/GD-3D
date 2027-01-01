@@ -51,6 +51,56 @@ def profile_env(root):
             writable_dir(root/key/"Godot"/"app_userdata")
     return env
 
+def _kept_root(binary):
+    """Постоянный профиль съёмки: свой на каждую сборку Godot, вне проекта и навыка. GD3D_PROFILE=off выключает."""
+    chosen=os.getenv("GD3D_PROFILE") or ""
+    if not WIN or chosen.lower()=="off":
+        return None                                 # Не в Windows профиль и так сохраняется между запусками.
+    base=Path(chosen) if chosen else Path(os.environ["LOCALAPPDATA"])/"gd-3d"/"godot"
+    exe=Path(binary).resolve()
+    info=exe.stat()
+    root=(base/f"{exe.stem}-{info.st_size}-{info.st_mtime_ns}").resolve()
+    return None if root.is_relative_to(HOME) else root
+
+def _claim(binary):
+    """Занять профиль: (папка, открытый замок) или None. Замок файловый, система снимает его и после обрыва."""
+    try:
+        root=_kept_root(binary)
+        if root is None:
+            return None
+        import msvcrt
+        for key in ("APPDATA","LOCALAPPDATA"):
+            writable_dir(root/key/"Godot"/"app_userdata")
+        lock=(root/"lock").open("a+b")
+        try:
+            lock.seek(0)
+            msvcrt.locking(lock.fileno(),msvcrt.LK_NBLCK,1)
+        except OSError:
+            lock.close()
+            raise
+        return root,lock
+    except (OSError,KeyError):
+        return None                                 # Занят другой съёмкой или недоступен: молча временный.
+
+def rendering(tmp,binary,work):
+    """work(env) со съёмкой. Кэш шейдеров переживает запуск, TMP и журналы свои у каждого прогона.
+
+    Godot не переживает испорченный кэш, поэтому отказ на сохранённом профиле сбрасывает его
+    и один раз повторяет съёмку на временном. work сам убирает то, что осталось от первой попытки."""
+    env=profile_env(tmp)
+    claim=_claim(binary)
+    if claim is None:
+        return work(env)
+    root,lock=claim
+    try:
+        return work(dict(env,APPDATA=str(root/"APPDATA"),LOCALAPPDATA=str(root/"LOCALAPPDATA")))
+    except ValueError:
+        shutil.rmtree(root/"APPDATA",ignore_errors=True)
+        print("Съёмка с сохранённым кэшем шейдеров не удалась, повторяю без него",file=sys.stderr,flush=True)
+    finally:
+        lock.close()
+    return work(env)
+
 def _spawn(cmd,**kwargs):
     # Don't leave a blocking native error dialog after a failed background job.
     # Only the child inherits this flag. Always propagate a nonzero exit and log.
@@ -81,19 +131,36 @@ def _finish(p,timeout,progress):
                 raise ValueError(f"Godot PID {p.pid} остановлен: нет нового кадра {timeout:g} с, готово {done}. "
                                  "На медленной машине задай больше секунд в GDPSX_STALL") from None
 
+def hidden():
+    """Ключи Popen для служебного запуска: без консоли поверх работы пользователя."""
+    if not WIN:
+        return {}
+    si=subprocess.STARTUPINFO()
+    si.dwFlags|=subprocess.STARTF_USESHOWWINDOW
+    si.wShowWindow=0
+    return dict(creationflags=subprocess.CREATE_NO_WINDOW,startupinfo=si)
+
+def stop(p):
+    """Завершить и движок под консольной обёрткой Windows, иначе он остаётся висеть и держит журнал."""
+    if WIN and p.poll() is None:
+        subprocess.run(["taskkill","/PID",str(p.pid),"/T","/F"],stdout=subprocess.DEVNULL,
+                       stderr=subprocess.DEVNULL,**hidden())
+        try:
+            p.wait(5)
+        except subprocess.TimeoutExpired:
+            pass
+        time.sleep(.4)      # дочерний процесс отдаёт файлы чуть позже обёртки
+    if p.poll() is None:
+        p.kill()
+
 def run(cmd,root,timeout=90,env=None,progress=None):
-    kwargs={}
-    if WIN:
-        si=subprocess.STARTUPINFO()
-        si.dwFlags|=subprocess.STARTF_USESHOWWINDOW
-        si.wShowWindow=0
-        kwargs=dict(creationflags=subprocess.CREATE_NO_WINDOW,startupinfo=si)
+    kwargs=hidden()
     with _spawn([str(x) for x in cmd],cwd=root,env=env,stdout=subprocess.PIPE,stderr=subprocess.PIPE,
                 encoding="utf-8",errors="replace",**kwargs) as p:
         try:
             stdout,stderr=_finish(p,timeout,progress)
         except (subprocess.TimeoutExpired,ValueError):
-            p.kill()
+            stop(p)
             p.communicate()
             raise
     text=re.sub(r"\x1b\[[0-9;]*m","",stdout+"\n"+stderr).strip()
@@ -171,9 +238,26 @@ def publish_dir(parent,prefix):
         if tmp.resolve()==tmp and tmp.parent==parent and not tmp.is_symlink():
             shutil.rmtree(tmp)
 
+MARK="gd-3d.json"
+CORE=("rig.gd","skin.gd","drive.gd","skin.gdshader","grade.gdshader")
+
+def stamp(project,**values):
+    """Which skill version made the project and its take player."""
+    path=project/MARK
+    write(path,{**(read(path) if path.is_file() else {}),**values})
+
+def outdated(project):
+    """Shared scripts are never replaced in an existing project, so say when they are not from this version."""
+    clean=lambda f: f.read_bytes().replace(b"\r\n",b"\n")
+    other=[n for n in CORE if (project/n).is_file() and clean(project/n)!=clean(TEMPLATE/n)]
+    made=read(project/MARK).get("created") if (project/MARK).is_file() else None
+    return [f"Проект собран {'навыком '+made if made else 'другой версией навыка'}, сейчас {VERSION}: отличаются {', '.join(other)}. "
+            "Они остаются прежними, обновляется только reference/. Нужен новый риг или шейдер кожи: собери проект заново"] if other else []
+
 def init_project(path,args,refs):
-    if args.set=="fir_bay":
-        need(not args.ref,"fir_bay is an environment. Register actors with cast after init")
+    import scenery
+    folder,site=scenery.sites().get(args.set,(None,{}))
+    need(site.get("actors",True) or not args.ref,f"{args.set} is an environment. Register actors with cast after init")
     if args.set=="studio5":
         need(not (args.ref),
              "studio5 uses all five verified actors. Omit --ref")
@@ -184,6 +268,7 @@ def init_project(path,args,refs):
         (project/"cast").mkdir()
         (project/"audio").mkdir()
         write(project/"cast.json",{})
+        stamp(project,created=VERSION)
         if args.set=="studio5":
             shutil.copytree(STUDIO5,project,dirs_exist_ok=True,
                             ignore=shutil.ignore_patterns(".godot","*.uid","*.import"))
@@ -201,29 +286,19 @@ def init_project(path,args,refs):
                     "takes":["group","portraits"]}
         if args.ref:
             add_actor(project,"lead",args.ref,refs)
-        if args.set in ("headland","marea"):
-            location=HOME/("examples" if args.set=="headland" else "assets")/args.set
-            for f in location.iterdir():
-                if f.suffix in (".gd",".gdshader"):
-                    shutil.copyfile(f,project/f.name)
-            spec=read(location/"take.json")
-            if args.set=="headland" and not args.ref:
-                spec["shots"]=[dict(at=0,eye=[0,1.55,3.6],aim=[0,1.4,-2],fov=44)]
+        if site:
+            scenery.install(args.set,project)
+        if site.get("take"):
+            spec=read(folder/site["take"])
         else:
             spec=dict(version="0.1",width=1280,height=720,fps=24,title="Studio",set="studio",duration=4.0,look=dict(skin="source",msaa=4,grade=0,dither=0,pixel=1),
                         actors=[dict(id="lead",cast="lead",path=[[0,0,0,0,0]],clips=[dict(at=0,clip="Stand")])],
                         shots=[dict(at=0,eye=[0,1,3.5],aim=[0,.9,0],fov=35,focus="lead")])
-        if args.set=="fir_bay":
-            source=HOME/"examples"/"fir_bay"
-            shutil.copyfile(HOME/"assets"/"empty"/"environment.gd",project/"environment.gd")
-            shutil.copyfile(source/"environment.tscn",project/"environment.tscn")
-            spec=read(source/"take.json")
-        if args.set=="empty":
-            for file in ("environment.gd","environment.tscn"):
-                shutil.copyfile(HOME/"assets"/"empty"/file,project/file)
-            spec.update(set="environment",title="Environment",set_scene="environment.tscn")
-            spec["look"]["skin"]="cinema"
+        patch=dict(site.get("patch",{}))
+        spec["look"].update(patch.pop("look",{}))
+        spec.update(patch)
         if not args.ref:
+            spec.update(site.get("bare",{}))
             spec["actors"]=[]
             for shot in spec["shots"]:
                 shot.pop("focus",None)
@@ -250,6 +325,11 @@ def take_path(project,selected):
     need("GDPSX_SAVED_TAKES" in (project/"film.gd").read_text(encoding="utf-8-sig"),
          "This player reads take.json only. Use --take only with the studio5 player")
     return path
+
+def staged(project):
+    """take.json of a take staged over a reference is only the actor's demo scene."""
+    return ["Проверена сцена из take.json, а не дубль по референсу. Дубль проверяет take.py check, снимает take.py render"] \
+        if (project/"reference/blocking.json").is_file() else []
 
 def render_stage(args,p,s,count):
     from cast import sha
@@ -290,24 +370,29 @@ def render_stage(args,p,s,count):
             cmd+=["--rendering-method","gl_compatibility","--disable-vsync","--resolution","64x64","--position","-8192,-8192"]
             driver=os.getenv("GDPSX_DRIVER","opengl3_angle" if WIN else "opengl3")
             cmd+=["--rendering-driver",driver]
-        env=profile_env(tmp)
-        limit,progress=100+3*len(times),None
-        if mode!="check":
-            # Долгий рендер допустим, пока кадры идут. Первый кадр ждёт ещё и шейдеры.
-            limit=float(os.getenv("GDPSX_STALL") or 180)
-            need(limit>0,"GDPSX_STALL: нужно положительное число секунд")
-            movie=tmp/"movie.rgb"
-            def progress():
-                if mode=="render":
-                    return movie.stat().st_size//(w*h*3) if movie.exists() else 0
-                return sum(1 for _ in tmp.glob("[0-9]*.png"))
-        log=run(cmd+["--","--gd-job",job.as_posix()],p,timeout=limit,env=env,progress=progress)
-        # Windows restricted tokens may not expose the OS certificate store.
-        # This project uses embedded GLBs and local files for all three offline jobs.
+        def shoot(env):
+            for old in [tmp/"movie.rgb",tmp/"poses.json",*tmp.glob("[0-9]*.png")]:
+                old.unlink(missing_ok=True)
+            limit,progress=100+3*len(times),None
+            if mode!="check":
+                # Долгий рендер допустим, пока кадры идут. Первый кадр ждёт ещё и шейдеры.
+                limit=float(os.getenv("GDPSX_STALL") or 180)
+                need(limit>0,"GDPSX_STALL: нужно положительное число секунд")
+                movie=tmp/"movie.rgb"
+                def progress():
+                    if mode=="render":
+                        return movie.stat().st_size//(w*h*3) if movie.exists() else 0
+                    return sum(1 for _ in tmp.glob("[0-9]*.png"))
+            log=run(cmd+["--","--gd-job",job.as_posix()],p,timeout=limit,env=env,progress=progress)
+            # Windows restricted tokens may not expose the OS certificate store.
+            # This project uses embedded GLBs and local files for all three offline jobs.
+            note="ERROR: Failed to read the root certificate store."
+            checked=log.replace(note,"")
+            if not any(token in log for token in ("GD-PSX_OK ", "GD-3D_OK ")) or re.search(r"(?mi)^(SCRIPT ERROR|SHADER ERROR|ERROR):",checked):
+                raise ValueError("Godot failed: "+log[-2600:])
+            return log
+        log=shoot(profile_env(tmp)) if mode=="check" else rendering(tmp,binary,shoot)
         note="ERROR: Failed to read the root certificate store."
-        checked=log.replace(note,"")
-        if not any(token in log for token in ("GD-PSX_OK ", "GD-3D_OK ")) or re.search(r"(?mi)^(SCRIPT ERROR|SHADER ERROR|ERROR):",checked):
-            raise ValueError("Godot failed: "+log[-2600:])
         rows=read(tmp/"poses.json")
         need(sha(selected)==initial,"Take changed during Godot sampling")
         rows["take_sha256"]=initial
@@ -317,6 +402,7 @@ def render_stage(args,p,s,count):
             need(rows.get("take")==args.take,"Godot did not open the selected take")
         from expression import stale
         notices=review(s,rows["frames"],times)+stale(p)
+        notices+=staged(p)
         if note in log:
             notices.append("Offline Godot job: Windows certificate store unavailable")
         result=dict(engine=version,gpu=rows["gpu"],frames=len(times),shots=len(s["shots"]),
@@ -349,6 +435,7 @@ def render_stage(args,p,s,count):
         return result
 
 def parser():
+    import scenery
     ap=argparse.ArgumentParser(description=f"GD-3D {VERSION} · {__doc__}")
     ap.add_argument("--version",action="version",version="GD-3D "+VERSION)
     sub=ap.add_subparsers(dest="command",required=True)
@@ -381,7 +468,7 @@ def parser():
         c.add_argument("project",type=Path)
         if mode=="init":
             c.add_argument("--ref",choices=REFS,help="Optional lead. Omit to create scenery alone.")
-            c.add_argument("--set",choices=["empty","fir_bay","headland","marea","studio","studio5"],default="empty")
+            c.add_argument("--set",choices=sorted({"studio","studio5",*scenery.sites()}),default="empty")
         if mode=="cast":
             c.add_argument("alias",nargs="?",help="New cast ID. --native keeps the ID of the source project")
             group=c.add_mutually_exclusive_group(required=True)
@@ -391,6 +478,7 @@ def parser():
             group.add_argument("--model",type=Path,help="Own embedded RIG-32 GLB with the five standard clips")
         if mode in ("check","stills","render"):
             c.add_argument("--out",type=Path,required=mode!="check")
+            c.add_argument("--demo",action="store_true",help="В проекте дубля по референсу всё равно взять сцену из take.json")
             c.add_argument("--take",choices=("group","portraits"),help="Open a saved studio5 take without changing take.json")
         if mode=="stills":
             selection=c.add_mutually_exclusive_group()
@@ -463,6 +551,8 @@ def main():
             return add_native(p,source,key)
         need(a.alias,"Укажи новый ID актёра: gd.py cast PROJECT ID")
         return add_actor(p,a.alias,a.ref,catalog() if a.ref else {},a.model)
+    need(a.demo or not staged(p),f"В проекте дубль по референсу, а {a.command} смотрит на сцену из take.json. Дубль: take.py "
+         f"{'check PROJECT' if a.command=='check' else 'render PROJECT OUT.rgb --png DIR'}. Нужна именно сцена из take.json: добавь --demo")
     s=read(take_path(p,a.take))
     count=validate(s,p)
     bank=read(p/"cast.json")

@@ -8,6 +8,29 @@ static func _bell(x: float, radius: float) -> float:
 	var f := maxf(0.0, 1.0 - x*x/(4.0*radius*radius))
 	return f*f*f*f
 
+## Studio proportions move the chest, waist and hips. data.body_heights holds
+## [new, original] rest heights so that the body shapes keep their anatomy.
+## from = 0 maps a moved height back to the original one, 1 does the reverse.
+static func _height(y: float, table: Array, from: int) -> float:
+	if table.is_empty():
+		return y
+	var low := 0
+	var high := table.size()-1
+	while high-low > 1:
+		var mid := (low+high) >> 1
+		if float(table[mid][from]) <= y:
+			low = mid
+		else:
+			high = mid
+	var a := float(table[low][from])
+	var b := float(table[high][from])
+	return lerpf(table[low][1-from], table[high][1-from], (y-a)/(b-a))
+
+## Proportions also narrow the bind space. Below the ankle nothing is stretched,
+## so the first step of the table gives the factor.
+static func _width(table: Array) -> float:
+	return 1.0 if table.is_empty() else float(table[1][0])/float(table[1][1])
+
 static func _body_regions(ids: PackedInt32Array, v: PackedVector3Array, data: Dictionary) -> PackedByteArray:
 	var regions := PackedByteArray()
 	regions.resize(int(data.head_start))
@@ -23,27 +46,31 @@ static func _body_regions(ids: PackedInt32Array, v: PackedVector3Array, data: Di
 	# The lock tips also have spine weights. Only strands reaching down
 	# in front of the bodice need clearance when the torso expands.
 	var scale := float(data.scale)
+	var table: Array = data.get("body_heights", [])
+	var top := _height(1.33, table, 1)
+	var front := .020*_width(table)
 	for span in data.get("hair_ranges", []):
 		var region := Region.FIXED
 		for i in range(int(span[0]), int(span[1])):
-			if v[i].y < 1.33*scale and v[i].z > .020*scale:
+			if v[i].y < top*scale and v[i].z > front*scale:
 				region = Region.FRONT_LOCK
 				break
 		for i in range(int(span[0]), int(span[1])):
 			regions[i] = region
 	return regions
 
-static func _body_delta(key: String, p: Vector3, reach: float) -> Vector3:
+## h is the height of p on the unchanged body: all torso masks are placed there.
+static func _body_delta(key: String, p: Vector3, reach: float, h: float) -> Vector3:
 	match key:
 		"chest":
-			var chest := _bell(p.y-1.28, .125) * (1.0-smoothstep(1.35, 1.45, p.y))
+			var chest := _bell(h-1.28, .125) * (1.0-smoothstep(1.35, 1.45, h))
 			return Vector3(p.x*.145, 0, p.z*.105) * chest
 		"waist":
-			return Vector3(p.x*.18, 0, p.z*.16) * _bell(p.y-1.095, .108)
+			return Vector3(p.x*.18, 0, p.z*.16) * _bell(h-1.095, .108)
 		"hips":
-			return Vector3(p.x*.15, 0, p.z*.13) * _bell(p.y-.875, .158)
+			return Vector3(p.x*.15, 0, p.z*.13) * _bell(h-.875, .158)
 		"depth":
-			var depth := smoothstep(.66, .89, p.y) * (1.0-smoothstep(1.32, 1.46, p.y))
+			var depth := smoothstep(.66, .89, h) * (1.0-smoothstep(1.32, 1.46, h))
 			return Vector3(0, 0, p.z*.16) * depth
 		"arms":
 			# Undo the reach adjustment about the shoulder, then fade out
@@ -135,6 +162,12 @@ static func build(arrays: Array, data: Dictionary) -> ArrayMesh:
 	var locks: bool = not data.get("hair_ranges", []).is_empty()
 	var reach := float(data.get("arm_scale", 1.0))
 	var regions := _body_regions(arrays[Mesh.ARRAY_BONES], positions, data)
+	var table: Array = data.get("body_heights", [])
+	var narrow := _width(table)
+	var heights := PackedFloat64Array()
+	heights.resize(split)
+	for i in split:
+		heights[i] = _height((positions[i]/s).y, table, 0)
 	for key in Profile.KEYS:
 		result.add_blend_shape(key)
 		var shape := []
@@ -161,14 +194,14 @@ static func build(arrays: Array, data: Dictionary) -> ArrayMesh:
 			var adjust_locks: bool = locks and key in ["chest", "waist", "depth"]
 			for i in split:
 				if regions[i] == region:
-					v[i] += _body_delta(key, positions[i]/s, reach)*s
+					v[i] += _body_delta(key, positions[i]/s, reach, heights[i])*s
 				elif adjust_locks and regions[i] == Region.FRONT_LOCK:
 					# Translate each cross section as a unit, preserving the
 					# strand thickness. Fade to zero below the shoulder.
 					var p := positions[i]/s
-					var anchor := Vector3(signf(p.x)*.145, p.y, .064)
-					var follow := 1.0-smoothstep(1.325, 1.405, p.y)
-					v[i] += _body_delta(key, anchor, reach)*follow*s
+					var anchor := Vector3(signf(p.x)*.145*narrow, p.y, .064*narrow)
+					var follow := 1.0-smoothstep(1.325, 1.405, heights[i])
+					v[i] += _body_delta(key, anchor, reach, heights[i])*follow*s
 		shape[Mesh.ARRAY_VERTEX] = v
 		shape[Mesh.ARRAY_NORMAL] = _normals(v,arrays[Mesh.ARRAY_INDEX],arrays[Mesh.ARRAY_NORMAL])
 		poses.append(shape)

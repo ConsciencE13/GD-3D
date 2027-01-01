@@ -115,6 +115,8 @@ def review(project,movie,out,role=None,frames=None,table=None,before=None,ledger
 
 
 if __name__=="__main__":
+    for stream in (sys.stdout, sys.stderr):
+        stream.reconfigure(encoding="utf-8", errors="backslashreplace")
     p=argparse.ArgumentParser(description=__doc__)
     for key in ("project","movie","out"):
         p.add_argument(key,type=Path)

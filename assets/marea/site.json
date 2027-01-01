@@ -1,0 +1,10 @@
+{
+ "version": 1,
+ "about": "Станция у моря с поездом и вывеской, три плана",
+ "files": [
+  "marea.gd",
+  "marea_sea.gdshader",
+  "marea_sky.gdshader"
+ ],
+ "take": "take.json"
+}

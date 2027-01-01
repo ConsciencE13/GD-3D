@@ -1,0 +1,50 @@
+{
+ "version": 1,
+ "about": "Волна, берег и закат по ключам; доска Props/Board",
+ "files": [
+  "surf.gd",
+  "surf_keys.json",
+  "surf_land.gdshader",
+  "surf_sky.gdshader",
+  "surf_spray.gdshader",
+  "surf_water.gdshader"
+ ],
+ "take": "take.json",
+ "deck": {
+  "node": "Props/Board",
+  "points": {
+   "nose": [
+    0,
+    0.02,
+    0.95
+   ],
+   "tail": [
+    0,
+    -0.01,
+    -0.75
+   ],
+   "railL": [
+    0.25,
+    -0.03,
+    0.1
+   ],
+   "railR": [
+    -0.25,
+    -0.03,
+    0.1
+   ]
+  },
+  "feet": {
+   "L": [
+    0,
+    0.1,
+    0.22
+   ],
+   "R": [
+    0,
+    0.1,
+    -0.42
+   ]
+  }
+ }
+}

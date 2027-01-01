@@ -1,11 +1,12 @@
 {
-  "version": "1.7.0",
+  "version": "1.9.0",
   "goal": "Вход, выбор модулей и совместимость",
   "requires": {},
   "owns": [
     "VERSION",
     "SKILL.md",
     "references/team.md",
+    "agents/*.md",
     "scripts/route.py",
     "scripts/doctor.py",
     "scripts/release.py",
@@ -15,7 +16,11 @@
     "AGENTS.md",
     "CLAUDE.md",
     "CONTEXT.md",
-    "PLAN.md"
+    "PLAN.md",
+    "subskills/*/SKILL.md",
+    "subskills/*/references/*",
+    "references/tasks.md",
+    "CHANGELOG.md"
   ],
   "match": []
 }

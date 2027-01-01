@@ -24,7 +24,7 @@ def write_seed(path: Path, spec, rig_level="core"):
     return write_geometry(path, spec, trunk, coat, fit, skull, face, head, rig_level=rig_level)
 
 
-def write_geometry(path: Path, spec, trunk, coat, fit, skull, face, head, *, rig_level="core"):
+def write_geometry(path: Path, spec, trunk, coat, fit, skull, face, head, *, rig_level="core", finish=None, form=None):
     """Pack either a parametric design or a fitted pair of sheets for build.gd."""
     skeleton = chosen = None
     source = skull
@@ -36,9 +36,17 @@ def write_geometry(path: Path, spec, trunk, coat, fit, skull, face, head, *, rig
         # Высоты глаз, носа и подбородка прежней сетки: после уплотнения их не посчитать по строкам.
         rows = np.unique(source[0]["positions"][:, 1])
         marks["landmarks_mm"] = [float(rows[k]*1000) for k in (22, 16, 0)]
+    if finish:                  # макияж рисуется после разметки глаз и губ
+        face = finish(trunk, skull, coat, face)
     atlas = pair._atlas(trunk, skull, coat, face)
     scale = spec["cm"] / 176.9
-    arrays, dropped = rig._geometry(trunk + skull, scale, skeleton and skeleton.joint)
+    mouth, shape = head["mouth_mm"], trunk + skull
+    if form:                    # studio_proportions: сетка, кости и клипы сдвигаются одной функцией
+        form.contact(shape, skeleton.joint if skeleton else rig.JOINT)
+        shape, mouth = form.parts(shape)[0], form.mouth(mouth)
+        if marks:
+            marks["landmarks_mm"] = form.heights(marks["landmarks_mm"])
+    arrays, dropped = rig._geometry(shape, scale / form.unit if form else scale, skeleton and skeleton.joint)
     need(not dropped, "Degenerate triangles")
     arm = fit.get("arm_scale", 1.0)
     ranges = []
@@ -48,28 +56,31 @@ def write_geometry(path: Path, spec, trunk, coat, fit, skull, face, head, *, rig
         if np.max(np.asarray(part["positions"])[:,1]) > 1.61:
             ranges.append([offset,stop])
         offset = stop
-    meta = pack_geometry(path, arrays, atlas, scale, arm, head["mouth_mm"], dict(
+    meta = pack_geometry(path, arrays, atlas, scale, arm, mouth, dict(
                 head_start=offset, face_count=len(np.unique(skull[0]["faces"])),
                 hair_ranges=ranges, pendant=bool(spec["body"].get("pendant",False)), **marks,
-                ), skeleton)
+                ), skeleton, form)
     return dict(meta, rig_report=chosen) if chosen else meta
 
 
-def pack_geometry(path, arrays, atlas, scale, arm, mouth, regions, skeleton=None):
+def pack_geometry(path, arrays, atlas, scale, arm, mouth, regions, skeleton=None, form=None):
     """Share one seed writer between sheet builds and calibrated existing meshes."""
     p, n, uv, rgb, ids, weights, tris = arrays
     count = len(skeleton.names) if skeleton else 32
     live = set(np.unique(ids[weights > 0]).tolist())
     need(len(live) == count, "Incomplete RIG-32" if count == 32 else
          "Кости без весов: "+", ".join(n for i, n in enumerate(skeleton.names) if i not in live))
-    meta = dict(version=1, scale=scale, vertices=len(p), triangles=len(tris),
-                **regions, arm_scale=arm,
+    size = scale / form.unit if form else scale
+    meta = dict(version=1, scale=size, vertices=len(p), triangles=len(tris),
+                **regions, arm_scale=form.reach() if form else arm,
                 names=rig.schema.NAMES, parents=[rig.JOINT.get(v, -1) for v in rig.schema.PARENT.values()],
                 rig_sha256=rig.RIG_SHA256, clips=list(cast.CLIPS), tracks=[],
-                mouth_mm=[round(float(v)*scale, 3) for v in mouth])
+                mouth_mm=[round(float(v)*size, 3) for v in mouth])
     if skeleton:
         meta.update(names=list(skeleton.names), parents=skeleton.parents, rig_level=skeleton.level,
                     rig_groups=skeleton.groups, rig_drive=skeleton.rules())
+    if form:
+        meta.update(proportions=form.values, body_heights=form.body_heights())
     with ZipFile(path, "x") as z, rig._library() as keys:
         def put(key, value):
             z.writestr(ZipInfo(key), value, compress_type=ZIP_DEFLATED, compresslevel=6)
@@ -83,13 +94,19 @@ def pack_geometry(path, arrays, atlas, scale, arm, mouth, regions, skeleton=None
                 rest[rig.JOINT[bone + side], 0] *= arm
         if skeleton:
             rest = skeleton.rest * scale
+        if form:
+            base, rest = rest / scale, form.rest(rest / scale, meta["parents"]) * size
+            turns = {key: keys[key] for key in keys.files if ".rotation." in key}
         put("rest", rest.astype("<f4").tobytes())
         for key in keys.files:
             if key == "rest":
                 continue
             data = keys[key].copy()
             if ".translation." in key:
-                data[:,1:] = (data[:,1:].astype(float)*scale).astype("<f4")
+                if form:
+                    data = form.settle(key.split(".")[0], data, turns, meta["names"], meta["parents"], base, scale)
+                else:
+                    data[:,1:] = (data[:,1:].astype(float)*scale).astype("<f4")
             put(key, data.tobytes())
             meta["tracks"].append(key)
         for key, data in (skeleton.tracks(keys) if skeleton else {}).items():
@@ -170,6 +187,7 @@ def create(project, alias, spec, *, references=None, rig_level="core"):
         if (source/"refs.json").is_file():
             entry["refs_sha256"]=cast.sha(source/"refs.json")
         cast.write(root/"cast.json",{alias:entry})
+        gd.stamp(root, created=cast.VERSION)
         cast.verify(root,{},take["actors"])
         if meta.get("parts"):
             report["wardrobe"]=invoke(root,tmp,"split.gd",alias)

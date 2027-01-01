@@ -22,6 +22,7 @@ func _ready():
     var args = OS.get_cmdline_user_args()
     if "--gd-job" in args:
         job = JSON.parse_string(FileAccess.get_file_as_string(args[args.find("--gd-job")+1]))
+        get_window().unfocusable = true   # служебная съёмка не забирает фокус
     spec = JSON.parse_string(FileAccess.get_file_as_string("res://take.json"))
     cast_data = JSON.parse_string(FileAccess.get_file_as_string("res://cast.json"))
     var look = spec.look

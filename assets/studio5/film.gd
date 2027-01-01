@@ -27,6 +27,7 @@ func _ready():
     var args = OS.get_cmdline_user_args()
     if "--gd-job" in args:
         job = JSON.parse_string(FileAccess.get_file_as_string(args[args.find("--gd-job")+1]))
+        get_window().unfocusable = true
     var selected := "res://take.json"
     if job.is_empty():
         selected = second_take if get_tree().get_meta("portrait_view",false) else first_take

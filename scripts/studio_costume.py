@@ -150,6 +150,7 @@ def _dress_body(trunk, mesh):
         front = _ramp_array(z, -.022, .024)
         fall = front*(-.046 + .05*side + .023*side*side) + (1-front)*(-.065 + .030*side)
         y += fall * neckline
+        trunk[i]["weld"] = "dress"      # полосы лофта светятся как одна поверхность
         if i in (13, 14):
             continue
         for layer in range(2):

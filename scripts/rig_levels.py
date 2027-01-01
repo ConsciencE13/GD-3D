@@ -124,9 +124,10 @@ def hand_book():
     return json.loads((HOME/"assets/template/hands.json").read_text(encoding="utf8"))
 
 
-def hand_shape(name, side, amount=1., diameter_mm=None, level="full"):
-    """Форма кисти для actors[].bones: {кость: [x, y, z]} в градусах. Герою core фаланги не пишутся."""
-    shapes = {k: v for k, v in hand_book().items() if k != "note"}
+def hand_shape(name, side, amount=1., diameter_mm=None, level="full", book=None):
+    """Форма кисти для actors[].bones: {кость: [x, y, z]} в градусах. Герою core фаланги не пишутся.
+    book: свой набор форм вместо встроенного, например из hands.json проекта."""
+    shapes = {k: v for k, v in (hand_book() if book is None else book).items() if k != "note"}
     if name not in shapes or side not in schema.SIDES:
         raise ValueError("Форма кисти: "+", ".join(shapes)+"; сторона .R или .L")
     item = shapes[name]
@@ -207,14 +208,19 @@ def _tagged(parts, kind, side):
     return [i for i, p in enumerate(parts) if p.get("tag") == (kind, side)]
 
 
-def _hands(trunk, skeleton, fit, **_):
+def _hands(trunk, skeleton, fit, *, image=None, coat=None, **_):
     import rig_hand
+    style = dict(fit.get("hand_style", {}))
+    if "polish" in style:       # пиксель образца на портрете -> UV общего атласа
+        x, y = style["polish"]
+        style["polish"] = (x/coat.width, (coat.height+4+y)/coat.height)
     for side in schema.SIDES:
         old = _tagged(trunk, "hand", side)
         if len(old) != 6:
             raise Unsupported("у сетки нет размеченной кисти (ожидались ладонь и пять пальцев)")
         arm = _tagged(trunk, "arm", side)
-        part = rig_hand.place(trunk[old[0]], trunk[arm[0]] if arm else None, skeleton, side)
+        part = rig_hand.place(trunk[old[0]], trunk[arm[0]] if arm else None, skeleton, side,
+                              **style)
         for index in reversed(old[1:]):
             del trunk[index]
         trunk[old[0]] = part
@@ -368,6 +374,19 @@ def read_seed(path):
     return info, data, tracks
 
 
+def hips_range(info):
+    """Где может быть таз героя с пропорциями относительно обычной дорожки.
+
+    Стоя он выше ровно на удлинение ног, в позах клипов остаётся в этих пределах с запасом 6 см.
+    Возвращает (удлинение ног в метрах, множитель роста), низ и верх.
+    """
+    import studio_proportions as form
+    values = info["proportions"]
+    unit = form.Form(values).unit
+    legs = ((values["shin"]-1)*(form.KNEE-form.ANKLE) + (values["thigh"]-1)*(form.HIP-form.KNEE))*info["scale"]*unit
+    return (legs, unit), min(0., legs)-.06, max(0., legs)+.06
+
+
 def audit(project, actor):
     """Сверить уровень рига нативного героя: рецепт, запись исполнителя, кости, веса, клипы, правила."""
     def need(ok, text):
@@ -396,6 +415,16 @@ def audit(project, actor):
         source = [k for k in keys.files if k != "rest"]
         for key in source:
             value = keys[key].copy()
+            if ".translation." in key and "proportions" in info:    # таз пересчитан под длину ног
+                need(info["proportions"] == recipe.get("proportions"), "пропорции в рецепте и сетке различаются")
+                need(key in tracks and np.array_equal(tracks[key][:, 0], value[:, 0]), "изменено время дорожки "+key)
+                legs, low, high = hips_range(info)
+                moved = tracks[key][:, 1:] - value[:, 1:].astype(float)*info["scale"]*legs[1]
+                need(np.abs(moved[:, [0, 2]]).max() < 1e-4, "таз сдвинут в сторону: "+key)
+                need(low <= moved[:, 1].min() and moved[:, 1].max() <= high, "высота таза не от этих пропорций: "+key)
+                need(not key.startswith("Stand.") or np.abs(moved[:, 1]-legs[0]).max() < .02,
+                     "высота таза не от этих пропорций: "+key)
+                continue
             if ".translation." in key:
                 value[:, 1:] = (value[:, 1:].astype(float)*info["scale"]).astype("<f4")
             need(key in tracks and np.array_equal(tracks[key], value), "изменена дорожка "+key)

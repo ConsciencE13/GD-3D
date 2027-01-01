@@ -234,6 +234,7 @@ def build(part, caps, image, coat, mouth_mm):
     weights, bones = _weights(flat, spot, below, marks, eye, seam, cx, half, mm, p, px)
     out = dict(part, positions=flat, uv=tex, colors=np.ones_like(flat), weights=weights, faces=faces)
     out.pop("grid")
+    out["lids"] = dict(centre=marks.centre.tolist(), gap=float(marks.gap), rows=marks.lids.tolist())
     ring = np.r_[inside[0]-1, inside, inside[-1]+1]
     _mouth(out, index[im][ring], lower_row[ring], line)
     _follow(caps, flat[:nr*nc], weights)

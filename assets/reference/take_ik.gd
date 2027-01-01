@@ -6,9 +6,21 @@ extends RefCounted
 ## With `turn` (world Basis or null) the hand also keeps that orientation.
 static func reach(rig: Skeleton3D, side: String, target: Vector3, tip: Vector3,
 		pole: Vector3, turn: Variant = null, mix: float = 1.0) -> void:
-	var upper := rig.find_bone("Arm." + side)
-	var lower := rig.find_bone("Forearm." + side)
-	var hand := rig.find_bone("Hand." + side)
+	_solve(rig, ["Arm." + side, "Forearm." + side, "Hand." + side], Vector3.FORWARD, target, tip, pole, turn, mix)
+
+
+## Same solver for a leg: `tip` is a point of the sole in the axes of Boot, `pole` points the knee.
+static func step(rig: Skeleton3D, side: String, target: Vector3, tip: Vector3,
+		pole: Vector3, turn: Variant = null, mix: float = 1.0) -> void:
+	_solve(rig, ["Leg." + side, "Shin." + side, "Boot." + side], Vector3.BACK, target, tip, pole, turn, mix)
+
+
+## `bent` is the side the middle joint points to in the T-pose: elbow back, knee forward.
+static func _solve(rig: Skeleton3D, chain: Array, bent: Vector3, target: Vector3, tip: Vector3,
+		pole: Vector3, turn: Variant, mix: float) -> void:
+	var upper := rig.find_bone(chain[0])
+	var lower := rig.find_bone(chain[1])
+	var hand := rig.find_bone(chain[2])
 	var to_rig := rig.global_transform.affine_inverse()
 	var base := rig.get_bone_global_pose(rig.get_bone_parent(upper))
 	var shoulder := base * rig.get_bone_pose_position(upper)
@@ -35,9 +47,8 @@ static func reach(rig: Skeleton3D, side: String, target: Vector3, tip: Vector3,
 	var foot := (a * a - b * b + dist * dist) / (2.0 * dist)
 	var elbow := shoulder + along * foot + out * sqrt(maxf(0.0, a * a - foot * foot))
 	var hinge := along.cross(out)
-	# In the RIG-32 T-pose the elbow points back, along -Z.
-	var first := _axes(elbow - shoulder, hinge) * _axes(link, link.cross(Vector3.FORWARD)).transposed()
-	var second := _axes(shoulder + along * dist - elbow, hinge) * _axes(end, end.cross(Vector3.FORWARD)).transposed()
+	var first := _axes(elbow - shoulder, hinge) * _axes(link, link.cross(bent)).transposed()
+	var second := _axes(shoulder + along * dist - elbow, hinge) * _axes(end, end.cross(bent)).transposed()
 	_blend(rig, upper, base.basis.orthonormalized().transposed() * first, mix)
 	_blend(rig, lower, first.transposed() * second, mix)
 	if turn != null:

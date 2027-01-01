@@ -105,11 +105,18 @@ def describe(requested):
             for k, row in resolve(requested).items()]
 
 
+def brief(rows):
+    """One line per manual to open. Dependencies have nothing to read."""
+    return "\n".join(f"{row['module']} → {row.get('read') or 'ошибка: '+row['error']}: {row.get('goal', '')}".rstrip(": ")
+                     for row in rows if row.get("read") or "error" in row)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("modules", nargs="*")
     parser.add_argument("--task", help="Suggest a route from a phrase. Explicit modules override heuristics.")
     parser.add_argument("--check", action="store_true", help="Run diagnostics for selected modules only")
+    parser.add_argument("--json", action="store_true", help="Full records: versions, goals and dependencies")
     args = parser.parse_args()
     if args.task and args.modules:
         parser.error("Choose explicit IDs or --task")
@@ -122,19 +129,22 @@ def main():
         from doctor import diagnose
         return diagnose(requested)
     if requested:
-        return describe(requested)
+        rows = describe(requested)
+        return rows if args.json else brief(rows)
     rows=[]
     for key in names():
         try:
             rows.append(describe([key])[-1])
         except (ValueError, OSError) as err:
             rows.append({"module":key,"error":str(err)})
-    return rows
+    return rows if args.json else brief(rows)
 
 
 if __name__ == "__main__":
-    sys.stdout.reconfigure(encoding="utf-8")
+    for stream in (sys.stdout, sys.stderr):
+        stream.reconfigure(encoding="utf-8", errors="backslashreplace")
     try:
-        print(json.dumps(main(), ensure_ascii=False, indent=2))
+        result = main()
+        print(result if isinstance(result, str) else json.dumps(result, ensure_ascii=False, indent=2))
     except (ValueError, OSError, ImportError, KeyError, TypeError) as exc:
         sys.exit(f"route: {exc}")

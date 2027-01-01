@@ -73,6 +73,8 @@ def review(project, video, dest, take=None):
 
 
 if __name__=="__main__":
+    for stream in (sys.stdout, sys.stderr):
+        stream.reconfigure(encoding="utf-8", errors="backslashreplace")
     p=argparse.ArgumentParser(description=__doc__)
     p.add_argument("project",type=Path)
     p.add_argument("video",type=Path)

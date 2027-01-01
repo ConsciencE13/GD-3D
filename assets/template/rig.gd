@@ -256,14 +256,14 @@ func hand_size(side: String) -> float:
 	return skeleton.get_bone_rest(i).origin.length() / (0.0873 if _rules.size() > 0 else 0.0908)
 
 
-## Куда поставить предмет относительно кости Hand: центр в метрах, ось предмета по Z.
+## Куда поставить предмет относительно кости Hand: центр в метрах, ось предмета по Z с наклоном turn формы.
 ## Для grip передай тот же diameter. У форм без предмета возвращает точку между подушечками или центр ладони.
 func hand_object(side: String, shape: String, diameter := 0.04) -> Transform3D:
 	var s := "." + side.trim_prefix(".")
 	var size := hand_size(side)
 	var form := Drive.hand(shape, diameter / maxf(size, 1e-6) * 1000.0)
 	var at: Array = form.get("at", [-70, -28, 0])
-	return Transform3D(Basis.IDENTITY, Vector3(at[0] * (1.0 if s == ".R" else -1.0), at[1], at[2]) * size * 0.001)
+	return Transform3D(Basis(Drive.euler(form.get("turn", [0, 0, 0]), s)), Vector3(at[0] * (1.0 if s == ".R" else -1.0), at[1], at[2]) * size * 0.001)
 
 
 func _gesture(keys: Array[Dictionary], t: float) -> Quaternion:

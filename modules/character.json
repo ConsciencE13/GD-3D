@@ -1,5 +1,5 @@
 {
-  "version": "1.8.0",
+  "version": "1.11.0",
   "goal": "Герой по описанию и листам, лицо, сетка, мимика и взгляд",
   "requires": {
     "rig": 1
@@ -71,7 +71,8 @@
     "scripts/toon.py",
     "scripts/toon_body.py",
     "scripts/toon_mesh.py",
-    "tests/character/test_toon.py"
+    "tests/character/test_toon.py",
+    "references/native_dev.md"
   ],
   "match": [
     "персонаж",
@@ -116,6 +117,7 @@
     "девушк|женщин|мужчин|\\bпар(ень|ня|ню)\\b",
     "волос",
     "пластилин|глин(а|ян)",
-    "\\btoon\\b"
+    "\\btoon\\b",
+    "купальник|макияж|ресниц"
   ]
 }

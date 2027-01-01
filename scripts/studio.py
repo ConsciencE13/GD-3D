@@ -6,6 +6,7 @@ import argparse
 from copy import deepcopy
 import json
 from pathlib import Path
+import subprocess
 import sys
 
 import numpy as np
@@ -18,6 +19,9 @@ import pair
 from pair_head import _part
 import studio_body
 import studio_costume
+import studio_makeup
+import studio_proportions
+import studio_swim
 
 
 STUDIO = cast.HOME/"assets/studio"
@@ -29,6 +33,8 @@ PORTRAITS = {
                 right=[909,441,1302,838], back=[1392,441,1700,838],
                 ear=[718,673], eye_y=633, nose_y=714, mouth_y=751),
 }
+NAIL = (832, 563)           # свободное место под портретом
+POLISH = (236, 148, 170)
 SUIT = {
     "front": [35, 4, 1053, 1015],
     "back": [1119, 4, 1467, 1015],
@@ -209,9 +215,13 @@ def _male_crown(skull, head):
 
 
 class References:
-    def __init__(self, figure, rig="core"):
+    def __init__(self, figure, rig="core", outfit="evening", fabric="hibiscus", look=None,
+                 proportions=None):
         self.figure = figure
+        self.outfit, self.fabric = outfit, fabric
+        self.look = look or ("island" if outfit == "surf" else "natural")
         self.rig = rig
+        self.proportions = studio_proportions.check(proportions) if proportions else None
         self.female = isinstance(studio_body.FIGURES[figure], studio_body.Female)
 
     def build(self, source, alias, spec):
@@ -237,14 +247,31 @@ class References:
             _tones(coat, face, portrait)
             _locks(trunk, coat, face, portrait)
             _ear_shells(skull, face, portrait)
+            report["body_fit"]["hand_style"] = dict(slim=1., polish=NAIL)
+            face.paste(POLISH, (NAIL[0]-12, NAIL[1]-12, NAIL[0]+12, NAIL[1]+12))
         else:
             _male_crown(skull, report["head_fit"])
             coat = _clean_suit(coat, spec["body"])
         studio_body.shape(trunk, self.figure)
-        coat = studio_costume.dress(trunk, coat, self.figure)
+        finish = None
+        if self.female and self.look != "classic":
+            finish = studio_makeup.Finish(self.look)
+            coat = studio_makeup.tan(coat, self.look)
+            spec["look"] = self.look
+            studio_makeup.comb(trunk, face, coat, self.look)
+        if self.outfit == "surf":
+            coat = studio_swim.wear(trunk, coat, self.fabric)
+            spec["outfit"] = dict(kind="surf", fabric=self.fabric)
+        else:
+            coat = studio_costume.dress(trunk, coat, self.figure)
+        form = None
+        if self.proportions:
+            form = studio_proportions.Form(self.proportions, report["body_fit"].get("arm_scale", 1.))
         meta = native.write_geometry(source/"base.gdseed", spec, trunk, coat,
                                      report["body_fit"], skull, face, report["head_fit"],
-                                     rig_level=self.rig)
+                                     rig_level=self.rig, finish=finish, form=form)
+        if form:
+            spec.update(proportions=form.values, cm=studio_proportions.stature(form.values, spec["cm"]))
         return spec, meta
 
 
@@ -255,9 +282,25 @@ def main():
     parser.add_argument("--id")
     parser.add_argument("--rig", choices=("core", "hands", "full"),
                         help="Уровень рига. Без ключа лучший возможный для этой сетки")
+    parser.add_argument("--outfit", choices=("evening", "surf"), default="evening",
+                        help="Наряд героини: вечернее платье или спортивный купальник")
+    parser.add_argument("--fabric", choices=tuple(studio_swim.PRINTS), help="Принт купальника, без ключа hibiscus")
+    parser.add_argument("--look", choices=("classic", *studio_makeup.LOOKS),
+                        help="Макияж и волосы: natural к платью, island к купальнику, classic прежний портрет")
+    parser.add_argument("--proportions", metavar="NAME|FILE.json",
+                        help="Длины звеньев относительно обычных: набор "+", ".join(studio_proportions.PRESETS)
+                             + " или JSON с ключами "+", ".join(studio_proportions.LIMITS))
     args = parser.parse_args()
+    female = isinstance(studio_body.FIGURES[args.figure], studio_body.Female)
+    if args.outfit == "surf" and not female:
+        raise ValueError("Купальник есть только у женских фигур")
+    if args.fabric and args.outfit != "surf":
+        raise ValueError("--fabric это принт купальника: добавь --outfit surf или убери ключ")
+    if args.look not in (None, "classic") and not female:
+        raise ValueError(f"--look {args.look} есть только у женских фигур, у мужских убери ключ")
     return native.create(args.project.resolve(), args.id or args.figure, None,
-                         references=References(args.figure, args.rig))
+                         references=References(args.figure, args.rig, args.outfit, args.fabric or "hibiscus", args.look,
+                                               studio_proportions.load(args.proportions)))
 
 
 if __name__ == "__main__":
@@ -265,5 +308,7 @@ if __name__ == "__main__":
         stream.reconfigure(encoding="utf-8", errors="backslashreplace")
     try:
         print(json.dumps(main(), ensure_ascii=False, allow_nan=False))
+    except subprocess.TimeoutExpired as error:
+        raise SystemExit(f"studio: Godot не ответил за {error.timeout:.0f} с. Проверь, не занята ли машина, и повтори") from None
     except (OSError, ValueError, KeyError, TypeError, OverflowError) as error:
         raise SystemExit(f"studio: {error}") from None

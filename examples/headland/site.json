@@ -1,0 +1,29 @@
+{
+ "version": 1,
+ "about": "Мыс на закате: вода, небо, птицы",
+ "files": [
+  "headland.gd",
+  "dusk.gdshader",
+  "halo.gdshader",
+  "tide.gdshader"
+ ],
+ "take": "take.json",
+ "bare": {
+  "shots": [
+   {
+    "at": 0,
+    "eye": [
+     0,
+     1.55,
+     3.6
+    ],
+    "aim": [
+     0,
+     1.4,
+     -2
+    ],
+    "fov": 44
+   }
+  ]
+ }
+}

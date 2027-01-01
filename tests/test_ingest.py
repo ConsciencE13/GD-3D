@@ -70,6 +70,71 @@ class Ingest(unittest.TestCase):
             with self.subTest(bad), self.assertRaises(ValueError):
                 ingest.link(bad)
 
+    def test_sound_gap_is_reported(self):
+        source, out = self.root / "gap.mp4", self.root / "job"
+        with av.open(str(source), "w") as box:
+            video = box.add_stream("libx264", rate=24)
+            video.codec_context.width, video.codec_context.height, video.codec_context.pix_fmt = 64, 96, "yuv420p"
+            track = box.add_stream("aac", rate=48000)
+            track.codec_context.layout = "mono"
+            for i in range(48):
+                frame = av.VideoFrame.from_image(Image.new("RGB", (64, 96), "teal"))
+                frame.pts, frame.time_base = i, Fraction(1, 24)
+                box.mux(video.encode(frame))
+            box.mux(video.encode())
+            tone = (np.sin(np.arange(1024) * .1) * 8000).astype(np.int16)
+            for n in range(70):
+                audio = av.AudioFrame.from_ndarray(tone[None], format="s16", layout="mono")
+                audio.pts = n * 1024 + (12000 if n >= 40 else 0)    # четверть секунды без отсчётов
+                audio.time_base, audio.sample_rate = Fraction(1, 48000), 48000
+                box.mux(track.encode(audio))
+            box.mux(track.encode())
+        run(source, out, "--cuts")
+        doc = json.loads((out / "reference.json").read_bytes())
+        self.assertEqual(len(doc["audio"]["gaps"]), 1)
+        begin, end = doc["audio"]["gaps"][0]
+        self.assertAlmostEqual(end - begin, .25, delta=.05)
+        self.assertTrue(any("разрывы" in w for w in doc["warnings"]))
+
+    def test_tiktok_and_youtube_links(self):
+        cases = {
+            "https://www.tiktok.com/@some.user/video/7301234567890123456?is_from_webapp=1&sender_device=pc":
+                ("https://www.tiktok.com/@some.user/video/7301234567890123456", "video", "7301234567890123456",
+                 ["is_from_webapp", "sender_device"]),
+            "tiktok.com/@u_1/video/7301234567890123456/":
+                ("https://www.tiktok.com/@u_1/video/7301234567890123456", "video", "7301234567890123456", []),
+            "https://vm.tiktok.com/ZMhAbCd12/": ("https://vm.tiktok.com/ZMhAbCd12/", "share", None, []),
+            "https://www.tiktok.com/t/ZTRabc123/": ("https://www.tiktok.com/t/ZTRabc123/", "share", None, []),
+            "https://youtube.com/shorts/dQw4w9WgXcQ?feature=share":
+                ("https://www.youtube.com/shorts/dQw4w9WgXcQ", "short", "dQw4w9WgXcQ", ["feature"]),
+            "https://m.youtube.com/watch?v=dQw4w9WgXcQ&t=12s":
+                ("https://www.youtube.com/watch?v=dQw4w9WgXcQ", "video", "dQw4w9WgXcQ", ["t"]),
+            "https://youtu.be/dQw4w9WgXcQ?si=abc":
+                ("https://www.youtube.com/watch?v=dQw4w9WgXcQ", "video", "dQw4w9WgXcQ", ["si"]),
+        }
+        schema = json.loads(ingest.SCHEMA.read_bytes())["properties"]["link"]
+        for text, (url, kind, code, dropped) in cases.items():
+            with self.subTest(text):
+                post = ingest.link(text)
+                self.assertEqual(post, dict(url=url, kind=kind, code=code, dropped=dropped))
+                ingest.Draft202012Validator(schema).validate(post)
+        for bad in ("https://tiktok.com.evil.com/@u/video/7301234567890123456", "https://www.tiktok.com/@u",
+                    "https://www.tiktok.com/@u/photo/7301234567890123456", "https://youtube.com/@channel",
+                    "https://www.youtube.com/watch?list=abc", "https://youtu.be/short", "https://youtube.com@evil.com/shorts/dQw4w9WgXcQ",
+                    "https://vimeo.com/123456789"):
+            with self.subTest(bad), self.assertRaises(ValueError):
+                ingest.link(bad)
+        good = self.root / "one.mp4"
+        clip(good, [Image.new("RGB", (64, 96), "teal")] * 24)
+        for url in ("tiktok.com/@u/video/7301234567890123456", "youtu.be/dQw4w9WgXcQ"):
+            with self.subTest(url), self.assertRaisesRegex(ValueError, "Нужен локальный MP4"):
+                run(url, self.root / "job")
+        self.assertEqual(run(good, self.root / "job", "--link", "https://youtube.com/shorts/dQw4w9WgXcQ")[0], 0)
+        self.assertIn("youtube.com/shorts/dQw4w9WgXcQ", (self.root / "job/BREAKDOWN.md").read_text("utf-8"))
+        self.assertEqual(run(good, self.root / "shared", "--link", "vm.tiktok.com/ZMhAbCd12")[0], 0)
+        doc = json.loads((self.root / "shared/reference.json").read_bytes())
+        self.assertTrue(any("Короткая ссылка" in w for w in doc["warnings"]))
+
     def test_refuses_without_local_file(self):
         url = "https://www.instagram.com/reel/ABCDE12/"
         for args in ([], ["--link", url], [url, self.root / "job"], [self.root / "no.mp4", self.root / "job"]):
@@ -161,7 +226,7 @@ class Ingest(unittest.TestCase):
         with Image.open(out / "frames/00000.jpg") as image:
             self.assertEqual(image.size, (96, 160))
         self.assertEqual((shot["still_frames"], shot["repeat_period"]), ([3, 8, 13, 18, 23], 5))
-        self.assertTrue(any("поворот" in w for w in doc["warnings"]))
+        self.assertTrue(any("поворот" in w and "shotmap.py bake" in w for w in doc["warnings"]))
         self.assertTrue(any("Переменная частота" in w for w in doc["warnings"]))
 
     def test_measurements(self):
