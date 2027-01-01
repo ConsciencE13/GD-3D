@@ -1,4 +1,4 @@
-"""Собрать папку задания из локального MP4 и ссылки Instagram, затем проверить её заполнение."""
+"""Собрать папку задания из локального MP4 и ссылки Instagram, TikTok или YouTube, затем проверить её заполнение."""
 import argparse
 from bisect import bisect_right
 from fractions import Fraction as F
@@ -27,28 +27,63 @@ RATE = 24000
 FIELDS = dict(framing="Крупность и ракурс", action="Действие", left_hand="Левая рука (анатомическая)",
               right_hand="Правая рука (анатомическая)", object="Предмет", gaze="Взгляд", light="Свет",
               screen_text="Текст на экране", contact="Контакт", frames_seen="Просмотренные кадры")
-NEED_FILE = ("Нужен локальный MP4. Из Instagram ничего не скачивается: сохрани ролик сам и запусти "
+NEED_FILE = ("Нужен локальный MP4. По ссылке ничего не скачивается: сохрани ролик сам и запусти "
              "ingest.py ФАЙЛ.mp4 НОВАЯ_ПАПКА --link ССЫЛКА")
+SITES = {"instagram.com": "instagram", "www.instagram.com": "instagram", "m.instagram.com": "instagram",
+         "instagr.am": "instagram", "tiktok.com": "tiktok", "www.tiktok.com": "tiktok", "m.tiktok.com": "tiktok",
+         "vm.tiktok.com": "tiktok", "vt.tiktok.com": "tiktok", "youtube.com": "youtube",
+         "www.youtube.com": "youtube", "m.youtube.com": "youtube", "youtu.be": "youtube"}
 
 
-def link(text):
-    """Ссылка служит подписью задания. В сеть не обращаемся."""
-    text = text.strip()
-    url = urlsplit(text if "://" in text else "https://" + text)
-    host = (url.hostname or "").rstrip(".")
-    if (url.scheme not in ("http", "https") or url.username is not None or url.port
-            or host not in ("instagram.com", "www.instagram.com", "m.instagram.com", "instagr.am")):
-        raise ValueError(f"Это не ссылка Instagram: {text!r}")
+def instagram(url):
     shared = re.fullmatch(r"/share/(?:(?:reel|p)/)?([A-Za-z0-9_-]{5,64})/?", url.path)
     match = not shared and re.fullmatch(r"(?:/[\w.]{1,30})?/(reels?|p|tv)/([A-Za-z0-9_-]{5,64})/?", url.path, re.A)
     if not match and not shared:
         raise ValueError("Ожидается ссылка вида https://www.instagram.com/reel/КОД/")
     kind = match[1].replace("reels", "reel") if match else "share"
     path = f"{kind}/{match[2]}" if match else url.path.strip("/")
-    # Ни один параметр не нужен, чтобы опознать публикацию. Значения меток не храним.
-    dropped = sorted({key for key, _ in parse_qsl(url.query, keep_blank_values=True)})
-    return dict(url=f"https://www.instagram.com/{path}/", kind=kind,
-                code=match[2] if match else None, dropped=dropped)
+    return f"https://www.instagram.com/{path}/", kind, match[2] if match else None
+
+
+def tiktok(url):
+    host = url.hostname
+    short = re.fullmatch(r"/([A-Za-z0-9_-]{5,64})/?" if host in ("vm.tiktok.com", "vt.tiktok.com")
+                         else r"/t/([A-Za-z0-9_-]{5,64})/?", url.path)
+    if short:
+        host = host if host.startswith(("vm.", "vt.")) else "www.tiktok.com"
+        return f"https://{host}/{url.path.strip('/')}/", "share", None
+    match = re.fullmatch(r"/(@[\w.]{1,40})/video/([0-9]{5,64})/?", url.path, re.A)
+    if not match:
+        raise ValueError("Ожидается ссылка вида https://www.tiktok.com/@ИМЯ/video/НОМЕР")
+    return f"https://www.tiktok.com/{match[1]}/video/{match[2]}", "video", match[2]
+
+
+def youtube(url):
+    path = url.path.rstrip("/")
+    if url.hostname == "youtu.be":
+        kind, code = "video", path.lstrip("/")
+    elif path == "/watch":
+        kind, code = "video", dict(parse_qsl(url.query)).get("v", "")
+    else:
+        kind, code = "short", path.removeprefix("/shorts/") if path.startswith("/shorts/") else ""
+    if not re.fullmatch(r"[A-Za-z0-9_-]{11}", code):
+        raise ValueError("Ожидается ссылка вида https://www.youtube.com/shorts/КОД или https://youtu.be/КОД")
+    where = "shorts/" if kind == "short" else "watch?v="
+    return f"https://www.youtube.com/{where}{code}", kind, code
+
+
+def link(text):
+    """Ссылка служит подписью задания. В сеть не обращаемся."""
+    text = text.strip()
+    url = urlsplit(text if "://" in text else "https://" + text)
+    site = SITES.get((url.hostname or "").rstrip("."))
+    if url.scheme not in ("http", "https") or url.username is not None or url.port or not site:
+        raise ValueError(f"Это не ссылка Instagram, TikTok или YouTube: {text!r}")
+    address, kind, code = dict(instagram=instagram, tiktok=tiktok, youtube=youtube)[site](url)
+    # Ни один лишний параметр не нужен, чтобы опознать публикацию. Значения меток не храним.
+    keep = {"v"} if site == "youtube" and url.path.rstrip("/") == "/watch" else set()
+    dropped = sorted({key for key, _ in parse_qsl(url.query, keep_blank_values=True)} - keep)
+    return dict(url=address, kind=kind, code=code, dropped=dropped)
 
 
 def copy(source, folder):
@@ -363,7 +398,7 @@ def build(source, out, args, post):
     if audio.get("gaps"):
         warnings.append("В звуке есть разрывы меток: " + str(audio["gaps"][:5]))
     if post and not post["code"]:
-        warnings.append("Ссылка share не содержит код рилса. Открой её сам и передай прямую ссылку")
+        warnings.append("Короткая ссылка share не содержит код ролика. Открой её сам и передай прямую ссылку")
     video = {k: meta[k] for k in ("size", "rotation", "count", "start", "duration", "fps", "nominal_fps",
                                   "cuts", "candidates", "cut_source", "short_dark")}
     video.update(codec=codec, pixel_aspect=str(sar), display_size=full[::-1] if turned else full,
@@ -432,7 +467,7 @@ def untouched(text):
 
 
 def ingest(args):
-    if args.source is None or "://" in args.source or re.match(r"(www\.)?instagr", args.source):
+    if args.source is None or "://" in args.source or args.source.split("/")[0].lower() in SITES:
         raise ValueError(NEED_FILE)
     post = link(args.link) if args.link else None
     source = Path(args.source)
@@ -531,7 +566,7 @@ def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__, epilog="Проверка готовой папки: ingest.py check OUT")
     parser.add_argument("source", nargs="?", help="Локальный MP4")
     parser.add_argument("out", nargs="?", type=Path, help="Новая папка задания вне репозитория")
-    parser.add_argument("--link", help="Ссылка на рилс, только подпись")
+    parser.add_argument("--link", help="Ссылка на рилс, TikTok или Shorts, только подпись")
     parser.add_argument("--start", type=int, default=0, help="Первый исходный кадр, с нуля")
     parser.add_argument("--stop", type=int, help="Исключённый конечный кадр исходника")
     parser.add_argument("--cuts", type=int, nargs="*", help="Проверенные начала планов относительно отрывка, "
