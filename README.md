@@ -1,14 +1,15 @@
-# GD-3D 0.1
+# GD-3D 0.2
 
 Соберите персонажа в Godot и подгоните лицо и тело в браузере. [Нативная сцена](references/native.md) работает без GLB. [Автономный HTML](references/web_profile.md) показывает ту же сетку и сохраняет точные значения всех 12 параметров в JSON. В Godot нажмите F5, затем «Из HTML» и «Сохранить». Для нативного проекта проверен Godot 4.6.3.
 
 ```powershell
-python -B scripts/design.py ../Hero iva --native --figure woman_athletic
+python -B scripts/studio.py ../Hero --figure woman --id lina
+python -B scripts/relay.py ../Relay
 ```
 
-Откройте `../Hero/iva.html` в браузере с WebGL 2. Проект находится в `../Hero/project.godot`. Для сборки по своим листам вместо этого используйте `python -B scripts/native_refs.py ../Hero iva --body BODY.png --head HEAD.png`.
+Откройте `../Hero/lina.html` в браузере с WebGL 2. Проект находится в `../Hero/project.godot`. Для сборки по своим листам вместо этого используйте `python -B scripts/native_refs.py ../Hero iva --body BODY.png --head HEAD.png`.
 
-[Восемь детальных вариантов](references/atelier.md) · [Подгонка по двум листам](references/portrait.md) · [Контроль пропорций](references/physique.md) · [Лица](references/portraits.md) · [Сравнение с эталонами](references/lineup.md) · [Актёр в формате Godot](references/actor_scene.md)
+[Восемь фигур и разборный Релей](references/studio.md) · [Подгонка по двум листам](references/portrait.md) · [Контроль пропорций](references/physique.md) · [Лица](references/portraits.md) · [Сравнение с эталонами](references/lineup.md) · [Актёр в формате Godot](references/actor_scene.md)
 
 Один переносимый навык с 15 модулями. [Вход для агента](SKILL.md) · [Короткое видео](references/shorts.md) · [Разработка и проверки](HANDOFF.md)
 

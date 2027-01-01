@@ -28,8 +28,7 @@ def write_geometry(path: Path, spec, trunk, coat, fit, skull, face, head):
     atlas = pair._atlas(trunk, skull, coat, face)
     scale = spec["cm"] / 176.9
     arrays, dropped = rig._geometry(trunk + skull, scale)
-    p, n, uv, rgb, ids, weights, tris = arrays
-    need(not dropped and len(np.unique(ids[weights > 0])) == 32, "Incomplete RIG-32")
+    need(not dropped, "Degenerate triangles")
     arm = fit.get("arm_scale", 1.0)
     ranges = []
     offset = 0
@@ -38,12 +37,21 @@ def write_geometry(path: Path, spec, trunk, coat, fit, skull, face, head):
         if np.max(np.asarray(part["positions"])[:,1]) > 1.61:
             ranges.append([offset,stop])
         offset = stop
-    meta = dict(version=1, scale=scale, vertices=len(p), triangles=len(tris),
-                head_start=offset, arm_scale=arm, face_count=len(np.unique(skull[0]["faces"])),
+    return pack_geometry(path, arrays, atlas, scale, arm, head["mouth_mm"], dict(
+                head_start=offset, face_count=len(np.unique(skull[0]["faces"])),
                 hair_ranges=ranges, pendant=bool(spec["body"].get("pendant",False)),
+                ))
+
+
+def pack_geometry(path, arrays, atlas, scale, arm, mouth, regions):
+    """Share one seed writer between sheet builds and calibrated existing meshes."""
+    p, n, uv, rgb, ids, weights, tris = arrays
+    need(len(np.unique(ids[weights > 0])) == 32, "Incomplete RIG-32")
+    meta = dict(version=1, scale=scale, vertices=len(p), triangles=len(tris),
+                **regions, arm_scale=arm,
                 names=rig.schema.NAMES, parents=[rig.JOINT.get(v, -1) for v in rig.schema.PARENT.values()],
                 rig_sha256=rig.RIG_SHA256, clips=list(cast.CLIPS), tracks=[],
-                mouth_mm=[round(float(v)*scale, 3) for v in head["mouth_mm"]])
+                mouth_mm=[round(float(v)*scale, 3) for v in mouth])
     with ZipFile(path, "x") as z, rig._library() as keys:
         def put(key, value):
             z.writestr(ZipInfo(key), value, compress_type=ZIP_DEFLATED, compresslevel=6)
@@ -127,10 +135,16 @@ def create(project, alias, spec, *, references=None):
                    sha256=cast.sha(base/"actor.tscn"),files={f:cast.sha(base/f) for f in cast.NATIVE_FILES},
                    joints=32,clips=list(cast.CLIPS),mouth_mm=meta["mouth_mm"],
                    source={f:cast.sha(source/f) for f in ("base.gdseed","design.json")})
-        if references is not None:
+        if (source/"refs.json").is_file():
             entry["refs_sha256"]=cast.sha(source/"refs.json")
         cast.write(root/"cast.json",{alias:entry})
         cast.verify(root,{},take["actors"])
+        if meta.get("parts"):
+            report["wardrobe"]=invoke(root,tmp,"split.gd",alias)
+            paths = ["wardrobe.tscn"]+["parts/"+row["key"]+".res" for row in meta["parts"]]
+            entry["wardrobe"]={k:cast.sha(base/k) for k in paths}
+            cast.write(root/"cast.json",{alias:entry})
+            cast.verify_native(root,alias,entry)
         # An offline editor accompanies every new native model. The file
         # includes mesh/atlas data, never the original sheets or photos.
         from web_profile import export_html

@@ -118,6 +118,8 @@ func export_preview() -> void:
 			return fail("Empty shape: " + key)
 	var meta := {"keys": Profile.KEYS, "values": profile.values(), "scale_factor": scale,
 		"vertices": size, "indices": indices.size()}
+	if mesh.has_meta("parts"):
+		meta["parts"] = mesh.get_meta("parts")
 	# Keep the Godot winding and UV convention. Valid indices are nonnegative,
 	# so their 32-bit representation can be read directly as Uint32Array.
 	var files := {"positions.bin": positions.to_byte_array(), "uv.bin": uv.to_byte_array(),

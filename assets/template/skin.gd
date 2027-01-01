@@ -19,10 +19,16 @@ static var _unlit: Shader
 # the mesh, its skin or its animation tracks.
 static func capture(rig: Node3D, state: GLTFState) -> void:
     var meshes := rig.find_children("*", "MeshInstance3D", true, false)
+    if state == null and rig.has_meta("wardrobe"):
+        for part in meshes:
+            _capture_part(part,null)
+        return
     if meshes.size() != 1 or (state != null and state.meshes.size() != 1):
         push_error("Expected one RIG-32 mesh")
         return
-    var mesh: MeshInstance3D = meshes[0]
+    _capture_part(meshes[0],state)
+
+static func _capture_part(mesh: MeshInstance3D, state: GLTFState) -> void:
     var arrays: Array
     if state == null:
         arrays = mesh.mesh.surface_get_arrays(0)
@@ -105,7 +111,8 @@ static func apply(rig: Node3D, mode: String) -> void:
         else:
             push_warning("Missing ActorSkin.capture() — using 8-bit COLOR_0")
         mesh.set_surface_override_material(0, material)
-        rig.set_meta(&"psx_skin", material)
+        if not rig.has_meta("wardrobe") or mesh.name=="face":
+            rig.set_meta(&"psx_skin", material)
 
 
 static func frame_hair(rig: Node3D, skeleton: Skeleton3D, enabled: bool=true) -> void:
@@ -118,11 +125,15 @@ static func frame_hair(rig: Node3D, skeleton: Skeleton3D, enabled: bool=true) ->
     material.set_shader_parameter("follow_head",enabled)
 
 # Optional runtime effect. Call after posing. Zero resets to the untouched GLB.
-static func speak(rig: Node3D, skeleton: Skeleton3D, amount: float, reference: Variant, shape: float = 0.0) -> void:
+static func speak(rig: Node3D, skeleton: Skeleton3D, amount: float, reference: Variant, shape: float = 0.0, seal: float = 0.0) -> void:
     if not rig.has_meta(&"psx_skin"):
         return
     var material: ShaderMaterial = rig.get_meta(&"psx_skin")
     material.set_shader_parameter(&"lip_shape", clampf(shape,-1.0,1.0))
+    var atlas := material.get_shader_parameter(&"atlas") as Texture2D
+    var relay: bool = reference == _MOUTH.relay if reference is Vector4 else (reference is String and reference=="relay")
+    material.set_shader_parameter(&"relay_bite",relay and atlas != null and atlas.get_size() == Vector2(3136,1344))
+    material.set_shader_parameter(&"lip_seal", clampf(seal,0.,1.) if amount<.001 else 0.)
     if amount <= 0.0 or (not reference is Vector4 and not _MOUTH.has(reference)) or not is_instance_valid(skeleton):
         material.set_shader_parameter(&"speech", 0.0)
         return

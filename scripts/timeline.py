@@ -61,6 +61,9 @@ def validate(s,project):
         if "lip_shape" in a:
             keys(a["lip_shape"],2,key+".lip_shape")
             need("mouth" in a and all(-1<=v<=1 for _,v in a["lip_shape"]), "Expected mouth and lip shapes within -1..1")
+        if "lip_seal" in a:
+            keys(a["lip_seal"],2,key+".lip_seal")
+            need("mouth" in a and all(0<=v<=1 for _,v in a["lip_seal"]), "Expected lip contact in 0..1")
         for bone,k in a.get("bones",{}).items():
             need(bone in NAMES, f"Unknown RIG-32 bone: {bone}")
             keys(k,4,key+"."+bone)

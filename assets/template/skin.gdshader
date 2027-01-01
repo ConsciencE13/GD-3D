@@ -11,6 +11,8 @@ uniform bool use_float_colors = false;
 uniform float roughness = 1.0;
 uniform float speech = 0.0;
 uniform float lip_shape = 0.0;
+uniform bool relay_bite = false;
+uniform float lip_seal = 0.0;
 uniform mat3 head_basis;
 uniform vec4 mouth;
 uniform float native_scale = 0.0;
@@ -21,6 +23,23 @@ varying vec4 region;
 
 varying vec3 vertex_color;
 varying vec3 lip;
+
+// Coordinates in the 3136 x 1344 Relay atlas. Follow the lower edge of
+// the upper teeth, independently of the painted upward corners of the lips.
+float bite_line(float u) {
+    float x = abs(u) * .01;
+    float mid = 563.7 - 13.2*x*x;
+    float side = mix(558.1, 554.5, clamp((x-.65)/.10,0.,1.));
+    side -= 4.5*clamp((x-.75)/.05,0.,1.);
+    side -= 13.*clamp((x-.80)/.08,0.,1.);
+    side -= 28.*clamp((x-.88)/.12,0.,1.);
+    return mix(mid,side,smoothstep(.55,.65,x)) - 1.4*u*.01;
+}
+
+float aperture(float u) {
+    float x = abs(u) / (97. + 10.*lip_shape);
+    return (1.-smoothstep(.13,1.,x))*(1.-.14*max(lip_shape,0.));
+}
 
 void vertex() {
     vertex_color = COLOR.rgb;
@@ -53,7 +72,23 @@ void vertex() {
         // direct and indirect lighting. Same exposure in all channels.
         vertex_color *= texelFetch(colors, rest_index, 0).w;
 #endif
-        if (speech > 0.0) {
+        if (speech > 0.0 && relay_bite) {
+            vec2 pix = UV*vec2(3136.,1344.)-vec2(2400.,0.);
+            if (abs(pix.x)<170. && pix.y>410. && pix.y<722.) {
+                float h = pix.y-bite_line(pix.x);
+                float jaw = smoothstep(-11.,11.,h);
+                float lower = 1.-smoothstep(52.,150.,h);
+                float rim = (1.-smoothstep(67.,150.,abs(pix.x))) * lower;
+                float roll = smoothstep(433.,515.,pix.y)*(1.-smoothstep(575.,660.,pix.y));
+                float spread = lip_shape < 0. ? .415 : .092;
+                float dx = pix.x*.305*spread*lip_shape*roll*rim;
+                float dy = -jaw*lower*(5.4*aperture(pix.x)+5.9*rim);
+                dy -= 3.4*max(0.,-lip_shape)*roll*smoothstep(30.,85.,abs(pix.x))*rim;
+                float dz = -1.8*jaw*rim+4.8*max(0.,-lip_shape)*roll*rim;
+                VERTEX += head_basis*vec3(dx,dy,dz)*speech*.001;
+                lip.z = 1.;
+            }
+        } else if (speech > 0.0) {
             vec3 bind = texelFetch(colors, rest_index, 0).xyz;
             vec3 d = bind * 1000.0 - vec3(0.0, mouth.xy);
             float x = d.x / mouth.z;
@@ -138,7 +173,45 @@ void fragment() {
             base *= 1.-.38*shadow*throat-.19*hollow;
         }
     }
-    if (speech > 0.0 && lip.z > 0.1 && abs(lip.x) < 1.1) {
+    if (relay_bite && lip_seal>0.) {
+        // Bilabial contact is a separate channel. Zero speech alone must
+        // preserve the original grin, including the exact idle texture.
+        vec2 px = UV*vec2(3136.,1344.)-vec2(2400.,0.);
+        float x = abs(px.x);
+        if (x<143. && px.y>412. && px.y<651.) {
+            float seam = px.y - (545.-.00365*x*x);
+            float f = smoothstep(-1.2,1.2,seam);
+            float squeeze = lip_seal*(1.-smoothstep(99.,135.,x));
+            float amplitude = mix(-35.,30.,f)*squeeze;
+            amplitude *= smoothstep(413.,492.,px.y)*(1.-smoothstep(551.,641.,px.y));
+            vec3 lips = sample_linear(UV+vec2(0.,amplitude/1344.))*vertex_color;
+            vec3 line = vec3(.043,.011,.006);
+            base = mix(lips,line,squeeze*(1.-smoothstep(1.4,4.2,abs(seam))));
+        }
+    } else if (speech > 0.0 && relay_bite && lip.z>.1) {
+        vec2 pix = UV*vec2(3136.,1344.)-vec2(2400.,0.);
+        float h = pix.y-bite_line(pix.x);
+        float amount = aperture(pix.x)*speech;
+        // De-stretch the two moving sides of the seam before sampling
+        // either lip. The upper teeth never stretch down onto the chin.
+        float span = 22.*amount;
+        float s = smoothstep(-11.,11.,h);
+        float y = h + s*span;
+        float edge = clamp(fwidth(y)*.55,.42,1.5);
+        float hole = smoothstep(-edge,edge,y)*(1.-smoothstep(span-edge,span+edge,y));
+        hole *= smoothstep(0.,1.5,span);
+        float remap = span*(s-step(span*.5,y));
+        remap += step(span*.5,y)*3.5*smoothstep(0.,.23,amount)*(1.-smoothstep(1.,16.,h));
+        // Purse the upper lip over the enamel on round vowels. Anchor
+        // the philtrum above and fade the correction out at the cheeks.
+        float purse = max(0.,-lip_shape)*speech*(1.-smoothstep(67.,119.,abs(pix.x)));
+        remap -= 15.*purse*smoothstep(-90.,-30.,h)*(1.-smoothstep(-24.,1.,h));
+        vec3 enamel = sample_linear(UV+vec2(0.,remap/1344.))*vertex_color;
+        float f = clamp(y/max(1.,span),0.,1.);
+        float tongue = smoothstep(.51,.96,f)*(1.-smoothstep(34.,80.,abs(pix.x)));
+        vec3 cavity = mix(vec3(.019,.003,.002),vec3(.135,.022,.015),tongue);
+        base = mix(enamel,cavity,hole);
+    } else if (speech > 0.0 && lip.z > 0.1 && abs(lip.x) < 1.1) {
         // The baked lip line moves with the jaw. Shade only its opening.
         float x2 = lip.x * lip.x;
         float h = (1.0 - x2) * 3.0 * speech;

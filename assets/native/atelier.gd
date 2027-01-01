@@ -57,6 +57,11 @@ var whole := false
 var wire: MeshInstance3D
 var wire_button: Button
 var profile_picker: FileDialog
+var source_mesh: ArrayMesh
+var part_menu: PopupMenu
+var speech_preview := 0
+var disabled := {}
+const GROUP_LABELS := {"skin":"Кожа","hair":"Волосы","headset":"Гарнитура","shirt":"Поло","pants":"Брюки","footwear":"Обувь"}
 
 func _ready() -> void:
 	if "--gd-job" in OS.get_cmdline_user_args():
@@ -128,13 +133,24 @@ func make_ui() -> void:
 	UI.label(self,"GD-3D",70,11,98,43,24,UI.FG,true)
 	UI.rect(self,UI.LINE,177,20,1,26)
 	UI.label(self,"Редактор персонажа",198,13,253,40,17,UI.MUTED)
-	var title := "Кейт" if alias=="kate" else alias.capitalize()
+	var title: String = {"kate":"Кейт","relay":"Релей","lina":"Лина"}.get(alias,alias.capitalize())
 	UI.label(self,title,478,12,140,41,18,UI.FG,true,2)
 	UI.label(self,"RIG-32",630,14,76,38,13,UI.ACCENT,true)
 	compare = UI.button(self,"Референс",706,14,112,38,toggle_reference)
 	photos = UI.button(self,"Фото",826,14,88,38,next_photo)
 	photos.visible = refs.size()>2
 	compare.visible = refs.size()>1
+	if design.has("parts") and refs.is_empty():
+		source_mesh=skel.get_node("Body").mesh
+		var details := UI.button(self,"Детали  ▾",712,14,116,38,open_parts)
+		details.tooltip_text="Состав модели. Под некоторыми предметами нет полной поверхности тела."
+		var speech := UI.button(self,"Речь",838,14,96,38,cycle_speech)
+		speech.tooltip_text="Улыбка → А → У → И → М. Для реплики со звуком откройте дубль."
+		part_menu=PopupMenu.new()
+		part_menu.hide_on_checkable_item_selection=false
+		part_menu.id_pressed.connect(set_part)
+		add_child(part_menu)
+		fill_parts()
 	UI.button(self,"Открыть дубль",1093,14,162,38,open_stage)
 	wire_button = UI.button(self,"Сетка",961,14,92,38,toggle_wire)
 	reference_bg = UI.rect(self,Color("454344"),0,66,446,514)
@@ -329,6 +345,8 @@ func show_reference() -> void:
 	var r := Rect2(b[0],b[1],b[2]-b[0],b[3]-b[1])
 	if portrait:
 		r = r.grow_individual(.21*r.size.x,0,.21*r.size.x,.45*r.size.y)
+		if design.has("figure") and str(design.figure).begins_with("woman"):
+			r.size.y=minf(r.size.y,433.-r.position.y)
 	if view=="front" and direction!=0:
 		hint.text = "На листе показан анфас"
 	if not portrait and view=="front":
@@ -425,6 +443,8 @@ func sample() -> void:
 	if mode:
 		player.seek(seconds,true)
 	Surface.frame_hair(actor,skel,not wire or not wire.visible)
+	if source_mesh:
+		Surface.speak(actor,skel,[0.,.94,.94,.76,0.][speech_preview],"relay",[0.,0.,-1.,1.,0.][speech_preview],1. if speech_preview==4 else 0.)
 	var wanted := ""
 	if mode==3 and direction==0 and portrait:
 		var yaw := rad_to_deg(skel.get_bone_global_pose(skel.find_bone("Head")).basis.get_euler().y)
@@ -441,6 +461,74 @@ func _process(delta: float) -> void:
 	if playing:
 		seconds=fposmod(seconds+delta,duration)
 		sample()
+
+func cycle_speech() -> void:
+	speech_preview=(speech_preview+1)%5
+	sample()
+	result.text=["Улыбка","Открытая гласная · А","Округлённая · У","Широкая · И","Смыкание губ · М"][speech_preview]
+
+func fill_parts() -> void:
+	part_menu.clear()
+	part_menu.add_item("Показать всё",0)
+	for section in GROUP_LABELS:
+		var id: int=100+GROUP_LABELS.keys().find(section)
+		part_menu.add_check_item(GROUP_LABELS[section],id)
+		part_menu.set_item_checked(part_menu.item_count-1,true)
+		for i in design.parts.size():
+			var piece: Dictionary=design.parts[i]
+			if piece.section==section:
+				part_menu.add_check_item("    "+piece.title,1+i)
+				part_menu.set_item_checked(part_menu.item_count-1,true)
+
+func open_parts() -> void:
+	part_menu.popup(Rect2i(get_window().position+Vector2i(672,52),Vector2i(340,552)))
+
+func set_part(id: int) -> void:
+	var group: String=GROUP_LABELS.keys()[id-100] if id>=100 else ""
+	var show := id==0 or not part_menu.is_item_checked(part_menu.get_item_index(id))
+	var keep := PackedInt32Array()
+	var data := source_mesh.surface_get_arrays(0)
+	var hidden := {}
+	for i in design.parts.size():
+		var part: Dictionary=design.parts[i]
+		if id==0 or id==i+1 or part.section==group:
+			if show:
+				disabled.erase(i)
+			else:
+				disabled[i]=true
+		part_menu.set_item_checked(part_menu.get_item_index(1+i),not disabled.has(i))
+		if disabled.has(i):
+			hidden[part.section]=true
+		else:
+			keep.append_array(data[Mesh.ARRAY_INDEX].slice(int(part.start),int(part.start+part.count)))
+	for i in GROUP_LABELS.size():
+		part_menu.set_item_checked(part_menu.get_item_index(100+i),not hidden.has(GROUP_LABELS.keys()[i]))
+	var body := skel.get_node("Body") as MeshInstance3D
+	var lines_on := wire!=null and wire.visible
+	if wire!=null:
+		wire.queue_free()
+		wire=null
+	body.visible=not keep.is_empty()
+	var material := actor.get_meta("psx_skin") as ShaderMaterial
+	if disabled.is_empty() or keep.is_empty():
+		body.mesh=source_mesh
+	else:
+		var filtered := ArrayMesh.new()
+		filtered.blend_shape_mode=source_mesh.blend_shape_mode
+		for i in source_mesh.get_blend_shape_count():
+			filtered.add_blend_shape(source_mesh.get_blend_shape_name(i))
+		# ANGLE can rebase gl_VertexID to the lowest active index. Include
+		# the origin as a zero-area primitive for the rest-colour lookup.
+		data[Mesh.ARRAY_INDEX]=PackedInt32Array([0,0,0])+keep
+		filtered.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES,data,source_mesh.surface_get_blend_shape_arrays(0))
+		filtered.surface_set_material(0,source_mesh.surface_get_material(0))
+		body.mesh=filtered
+	body.set_surface_override_material(0,material)
+	body.material_override=material
+	actor.refresh()
+	if lines_on and body.visible:
+		toggle_wire()
+	result.text="Видимость только для просмотра"
 
 func _unhandled_key_input(event: InputEvent) -> void:
 	if not actor or not event.pressed or event.echo:

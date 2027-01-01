@@ -61,6 +61,27 @@ footer{border-top:1px solid var(--line);padding-top:11px}
 #save{flex:1}
 .tip{margin-top:11px;line-height:1.45}
 #fallback{padding:70px 20px;text-align:center}
+#details-panel{display:flex;flex-direction:column;flex:1;min-height:0;margin:16px 0 14px}
+.parts-toolbar{display:flex;align-items:center;justify-content:space-between;gap:8px;color:var(--mint);font-size:13px;font-variant-numeric:tabular-nums}
+.parts-toolbar button{min-height:33px;padding:0 10px;font-size:13px}
+.parts-toolbar button:disabled{opacity:.55;cursor:default}
+.parts-toolbar button:disabled:hover{background:var(--btn);color:#c3ccdb}
+.parts-note{margin:9px 0 12px;color:var(--muted);font-size:12px;line-height:1.45}
+#part-groups{overflow:auto;overscroll-behavior:contain;scrollbar-width:thin;padding:2px 5px 3px 2px}
+.part-group{border:1px solid var(--line);border-radius:8px;margin:0 0 6px;overflow:clip}
+.part-group>summary{padding:8px 11px;font-size:14px;font-weight:600;cursor:pointer;background:#202835}
+.part-group>summary:hover{background:#2b3747}
+.part-group>summary:focus-visible{outline:2px solid var(--mint);outline-offset:-2px}
+.part-group>summary small{float:right;color:var(--muted);font-weight:500;font-variant-numeric:tabular-nums}
+.part-group[open]>summary{border-bottom:1px solid var(--line)}
+.part-rows{padding:2px 6px 4px}
+.part-row{display:flex;align-items:center;gap:5px;padding:2px 3px;min-height:33px}
+.part-row+.part-row{border-top:1px solid #ffffff12}
+.part-row label{display:flex;flex:1;min-width:0;gap:8px;align-items:center;font-size:13px;cursor:pointer}
+.part-row input{flex:none;width:16px;height:16px;margin:0 1px 0 0;accent-color:var(--mint);cursor:pointer}
+.part-row button{min-height:27px;padding:0 7px;font-size:12px;font-weight:500;border-color:var(--line);background:transparent}
+.part-row button[aria-pressed=true]{color:var(--mint);border-color:#497269;background:#233f40}
+.part-all{color:var(--muted)}
 [hidden]{display:none!important}
 @media(min-height:900px){#controls{max-height:610px;margin-bottom:auto}aside{padding-top:30px}}
 @media(max-width:1130px){#bottom>span{display:none}#bottom{justify-content:center}}

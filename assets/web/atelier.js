@@ -7,12 +7,122 @@ const keys=meta.keys, names=["Грудная клетка","Талия","Бёд�
 const storeKey="gd-3d/"+profile.actor+"/"+profile.seed_sha256+"/"+keys.map(k=>profile.values[k]).join(",");
 const clamp=(n,lo,hi)=>Math.max(lo,Math.min(hi,n));
 const model=$("model");
-const actor=profile.actor==="kate"?"Кейт":profile.actor[0].toUpperCase()+profile.actor.slice(1);
+const actor=({kate:"Кейт",relay:"Релей",lina:"Лина"})[profile.actor]||profile.actor[0].toUpperCase()+profile.actor.slice(1);
 $("actor").textContent=actor;
 document.title=actor+" · GD-3D";
 const zero=Object.fromEntries(keys.map(k=>[k,0]));
 let values={...profile.values}, saved={...values}, face=true, wire=false, comparing=false, yaw=0, zoom=1, dy=0;
 let refresh=()=>{},render=()=>{};
+const sectionTitles={skin:"Тело и лицо",hair:"Причёска",headset:"Гарнитура",
+ shirt:"Поло",pants:"Брюки",footwear:"Обувь",dress:"Платье",jewelry:"Украшения"};
+const parts=Array.isArray(meta.parts)?[...meta.parts].sort((a,b)=>a.start-b.start):[];
+const visible=new Set(parts.map(p=>p.key));
+let solo=null, beforeSolo=null, drawSpans=[];
+
+function updateSpans(){
+ drawSpans=[];
+ for(const part of parts){
+  if(!visible.has(part.key))continue;
+  const prior=drawSpans.at(-1);
+  if(prior&&prior.start+prior.count===part.start)prior.count+=part.count;
+  else drawSpans.push({start:part.start,count:part.count});
+ }
+}
+
+function details(){
+ const panel=$("part-groups"), rows=new Map(), sectionControls=[];
+ const sections=new Map();
+ for(const part of parts){
+  if(!sections.has(part.section))sections.set(part.section,[]);
+  sections.get(part.section).push(part);
+ }
+ function update(){
+  $("parts-count").textContent="Видно "+visible.size+" из "+parts.length;
+  $("show-parts").disabled=visible.size===parts.length;
+  for(const [key,{check,button}] of rows){
+   check.checked=visible.has(key);
+   button.setAttribute("aria-pressed",String(key===solo));
+  }
+  for(const {items,check,count} of sectionControls){
+   const selected=items.filter(part=>visible.has(part.key)).length;
+   check.checked=selected===items.length;
+   check.indeterminate=selected>0&&selected<items.length;
+   count.textContent=selected+" / "+items.length;
+  }
+  updateSpans();
+  render();
+ }
+ function toggle(items,on){
+  solo=beforeSolo=null;
+  for(const part of items){
+   if(on)visible.add(part.key);
+   else visible.delete(part.key);
+  }
+  update();
+ }
+ function isolate(key){
+  if(key===solo){
+   visible.clear();
+   for(const previous of beforeSolo)visible.add(previous);
+   solo=beforeSolo=null;
+  }else{
+   if(solo===null)beforeSolo=new Set(visible);
+   visible.clear();
+   visible.add(key);
+   solo=key;
+  }
+  update();
+ }
+ function checkRow(title,onchange){
+  const row=document.createElement("div");
+  row.className="part-row";
+  const label=document.createElement("label"),check=document.createElement("input");
+  const name=document.createElement("span");
+  name.textContent=title;
+  check.type="checkbox";
+  check.onchange=()=>onchange(check.checked);
+  label.append(check,name);
+  row.append(label);
+  return {row,check};
+ }
+ for(const [section,items] of sections){
+  const box=document.createElement("details"),summary=document.createElement("summary");
+  const title=document.createElement("span"),count=document.createElement("small");
+  box.className="part-group";
+  box.open=section==="headset";
+  title.textContent=sectionTitles[section]||section;
+  summary.append(count,title);
+  const list=document.createElement("div");
+  list.className="part-rows";
+  const all=checkRow("Вся группа",on=>toggle(items,on));
+  all.row.classList.add("part-all");
+  all.check.setAttribute("aria-label",title.textContent+", вся группа");
+  list.append(all.row);
+  sectionControls.push({items,check:all.check,count});
+  for(const part of items){
+   const {row,check}=checkRow(part.title,on=>toggle([part],on));
+   const button=document.createElement("button");
+   button.type="button";
+   button.textContent="Соло";
+   button.setAttribute("aria-label","Режим соло, "+part.title);
+   button.onclick=()=>isolate(part.key);
+   row.append(button);
+   list.append(row);
+   rows.set(part.key,{check,button});
+  }
+  box.append(summary,list);
+  panel.append(box);
+ }
+ $("show-parts").onclick=()=>toggle(parts,true);
+ $("details-tab").hidden=false;
+ $("details-tab").onclick=()=>{
+  face=false;
+  tab("details-tab");
+  orient(0);
+ };
+ $("before").title="Удерживайте, чтобы увидеть исходную форму со всеми деталями";
+ update();
+}
 function tell(text,type=""){$("status").textContent=text;$("status").className="message "+type;}
 function validate(doc){
  const exact=(a,list)=>a&&typeof a==="object"&&!Array.isArray(a)&&Object.keys(a).length===list.length&&list.every(k=>Object.hasOwn(a,k));
@@ -54,9 +164,19 @@ function camera(next){
  render();
 }
 function orient(deg){zoom=1;dy=0;camera(deg);}
+function tab(selected){
+ for(const id of ["face","body","details-tab"]){
+  const on=id===selected;
+  $(id).classList.toggle("active",on);
+  $(id).setAttribute("aria-pressed",String(on));
+ }
+ $("controls").hidden=selected==="details-tab";
+ $("details-panel").hidden=selected!=="details-tab";
+ $("reset").hidden=selected==="details-tab";
+}
 function page(f){
  face=f;
- for(const id of ["face","body"]){const on=(id==="face")===face;$(id).classList.toggle("active",on);$(id).setAttribute("aria-pressed",String(on));}
+ tab(face?"face":"body");
  fields();orient(0);
 }
 $("face").onclick=()=>page(true);$("body").onclick=()=>page(false);
@@ -173,6 +293,16 @@ function startGL(){
   delete blobs[name];return new ctor(bytes.buffer);
  };
  const base=data("positions"),shape=data("shapes"),points=base.slice(),tint=data("colors"),tri=data("indices",Uint32Array);
+ if(parts.length){
+  let end=0;
+  for(const part of parts){
+   if(part.start!==end||!Number.isSafeInteger(part.count)||part.count<=0||part.count%3!==0)
+    throw Error("Invalid part index range");
+   end+=part.count;
+  }
+  if(end!==tri.length||visible.size!==parts.length)throw Error("Invalid part index coverage");
+  details();
+ }
  const attr=(name,items,n,dynamic=false)=>{
   const buf=gl.createBuffer();gl.bindBuffer(gl.ARRAY_BUFFER,buf);gl.bufferData(gl.ARRAY_BUFFER,items,dynamic?gl.DYNAMIC_DRAW:gl.STATIC_DRAW);
   const loc=gl.getAttribLocation(program,name);gl.enableVertexAttribArray(loc);gl.vertexAttribPointer(loc,n,gl.FLOAT,false,0,0);return buf;
@@ -191,6 +321,16 @@ function startGL(){
  for(const param of [gl.TEXTURE_WRAP_S,gl.TEXTURE_WRAP_T])gl.texParameteri(gl.TEXTURE_2D,param,gl.CLAMP_TO_EDGE);
  const atlas=new Image();
  let ready=false;
+ function draw(mode,count,indexMultiplier){
+  if(comparing||!parts.length){
+   gl.drawElements(mode,count,gl.UNSIGNED_INT,0);
+   return;
+  }
+  for(const span of drawSpans){
+   gl.drawElements(mode,span.count*indexMultiplier,gl.UNSIGNED_INT,
+                   span.start*indexMultiplier*Uint32Array.BYTES_PER_ELEMENT);
+  }
+ }
  render=()=>{
    if(!ready)return;
    const ratio=Math.min(2,window.devicePixelRatio||1);
@@ -203,10 +343,10 @@ function startGL(){
    gl.uniform4f(u("lens"),2*h/(w*frame),2/frame,face?1.584:.888,dy);
    gl.uniform1i(u("lines"),0);gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER,tris);
    if(wire){gl.enable(gl.POLYGON_OFFSET_FILL);gl.polygonOffset(1,1);}
-   gl.drawElements(gl.TRIANGLES,tri.length,gl.UNSIGNED_INT,0);
+   draw(gl.TRIANGLES,tri.length,1);
    if(wire){
     gl.disable(gl.POLYGON_OFFSET_FILL);gl.uniform1i(u("lines"),1);
-    gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER,lines);gl.drawElements(gl.LINES,edge.length,gl.UNSIGNED_INT,0);
+    gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER,lines);draw(gl.LINES,edge.length,2);
    }
  };
  refresh=()=>{

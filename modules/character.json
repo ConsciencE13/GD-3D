@@ -1,5 +1,5 @@
 {
-  "version": "1.4.0",
+  "version": "1.5.0",
   "goal": "Новый герой по описанию, варианты, листы, ракурсы, лицо и сетка",
   "requires": {
     "rig": 1
@@ -50,6 +50,11 @@
     "scripts/atelier*.py",
     "recipes/atelier.json",
     "scripts/native.py",
+    "scripts/relay*.py",
+    "scripts/studio*.py",
+    "assets/studio/*",
+    "tests/test_studio*.py",
+    "references/studio.md",
     "scripts/native_refs.py",
     "scripts/web_profile.py",
     "references/native.md",
@@ -95,6 +100,7 @@
     "ползунк",
     "web_profile",
     "native_refs",
+    "реле[йяюе]|relay|гарнитур|studio\\.py",
     "html.*(лиц|тел|геро|персонаж)"
   ]
 }

@@ -86,6 +86,8 @@ func start() -> void:
 		indices[i+2] = swap
 	arrays[Mesh.ARRAY_INDEX] = indices
 	var mesh := Sculpt.build(arrays,info)
+	if info.has("parts"):
+		mesh.set_meta("parts",info.parts)
 	if not info.get("hair_ranges",[]).is_empty():
 		mesh.set_meta("hair_ranges",info.hair_ranges)
 		mesh.set_meta("pendant",bool(info.get("pendant",false)))

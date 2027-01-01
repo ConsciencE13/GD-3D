@@ -39,8 +39,16 @@
   </div>
  </section>
  <aside>
-  <div id="tabs"><button id="body">Тело</button><button id="face" class="active">Лицо</button></div>
+  <div id="tabs"><button id="body">Тело</button><button id="face" class="active">Лицо</button><button id="details-tab" hidden>Детали</button></div>
   <div id="controls"></div>
+  <section id="details-panel" aria-label="Видимость деталей модели" hidden>
+   <div class="parts-toolbar">
+    <span id="parts-count" role="status"></span>
+    <button id="show-parts">Показать всё</button>
+   </div>
+   <p class="parts-note">Под одеждой сохранены только отдельные участки тела. Видимость деталей действует в просмотре и не сохраняется в JSON.</p>
+   <div id="part-groups"></div>
+  </section>
   <footer>
    <div class="message" role="status" id="status">Исходные параметры</div>
    <div class="actions"><button id="reset">Сбросить</button><button id="save"><svg viewBox="0 0 24 24"><path d="M12 3v12m-5-5 5 5 5-5M4 16v4h16v-4"/></svg>Сохранить JSON</button></div>

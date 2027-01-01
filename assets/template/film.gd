@@ -206,7 +206,11 @@ func sample(t:float):
             if e.has("lip_shape"):
                 var lip_key = _pair(e.lip_shape,t)
                 shape = lerpf(lip_key[0][1],lip_key[1][1],lip_key[2])
-            SkinBridge.speak(a.model, a.skeleton, lerpf(p[0][1],p[1][1],p[2]),rec.ref,shape)
+            var seal := 0.0
+            if e.has("lip_seal"):
+                var seal_key = _pair(e.lip_seal,t)
+                seal = lerpf(seal_key[0][1],seal_key[1][1],seal_key[2])
+            SkinBridge.speak(a.model, a.skeleton, lerpf(p[0][1],p[1][1],p[2]),rec.ref,shape,seal)
         for pair in rec.feet:
             var b = _bone(a,pair[1])
             pair[0].position = Vector3(b.x,a.position.y+.003,b.z) + a.basis.z*.042

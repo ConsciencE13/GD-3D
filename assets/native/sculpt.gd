@@ -129,6 +129,9 @@ static func build(arrays: Array, data: Dictionary) -> ArrayMesh:
 	var split := int(data.head_start)
 	var face_end := split + int(data.get("face_count", positions.size()-split))
 	var marks := _landmarks(positions, split, face_end, s, mouth.x)
+	if data.has("landmarks_mm"):
+		var pts: Array = data.landmarks_mm
+		marks = Vector3(pts[0],pts[1],pts[2])*.001
 	var locks: bool = not data.get("hair_ranges", []).is_empty()
 	var reach := float(data.get("arm_scale", 1.0))
 	var regions := _body_regions(arrays[Mesh.ARRAY_BONES], positions, data)
@@ -144,7 +147,15 @@ static func build(arrays: Array, data: Dictionary) -> ArrayMesh:
 				# rest of the head, including the independent design haircut.
 				if i >= face_end and key != "width" and not (key == "jaw" and is_equal_approx(p.y, marks.z)):
 					continue
-				v[i] += _face_delta(key, p, mouth, marks, locks)*s
+				var change := _face_delta(key, p, mouth, marks, locks)
+				if data.get("portrait","")=="relay":
+					# Reduce extreme slopes near the painted smile and keep the
+					# headband aligned with the temporals when widening the face.
+					if key=="smile":
+						change *= .58
+					if key=="width":
+						change *= .80
+				v[i] += change*s
 		else:
 			var region := Region.ARM if key == "arms" else Region.TORSO
 			var adjust_locks: bool = locks and key in ["chest", "waist", "depth"]

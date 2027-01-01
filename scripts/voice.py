@@ -72,7 +72,7 @@ def mouth_keys(pcm, start):
 def articulation(rows, cues):
     """Cue times relative to the WAV. Silence wins, even if a cue is open."""
     start,end = rows[0][0],rows[-1][0]
-    labels = {"closed":(0,0),"open":(1,0),"round":(.9,-1),"wide":(.74,1)}
+    labels = {"closed":(0,0),"sealed":(0,0),"open":(1,0),"round":(.9,-1),"wide":(.74,1)}
     need(isinstance(cues,list) and cues, "Expected a non-empty list of [seconds, shape]")
     prev = -1
     for cue in cues:
@@ -102,6 +102,19 @@ def articulation(rows, cues):
     widths.append([end,0])
     result.append(rows[-1])
     return result,widths
+
+
+def contact_keys(cues, begin, end):
+    """Keep a real bilabial closure distinct from an idle smiling pause."""
+    marks = {begin:0,end:0}
+    for i,(when,cue) in enumerate(cues):
+        if cue!="sealed":
+            continue
+        lo=begin+when
+        hi=begin+cues[i+1][0] if i+1<len(cues) else end
+        ramp=min(.023,(hi-lo)*.32)
+        marks.update({lo:0,lo+ramp:1,hi-ramp:1,hi:0})
+    return [[t,marks[t]] for t in sorted(marks)]
 
 
 def merge(actor, rows, channel="mouth"):
@@ -187,7 +200,14 @@ def main():
         need("lip_shape" in (project/"film.gd").read_text("utf8") and
              "lip_shape" in (project/"skin.gdshader").read_text("utf8"),
              "This local player does not support lip shapes")
-        rows, widths=articulation(rows,read(args.shapes))
+        cues=read(args.shapes)
+        rows, widths=articulation(rows,cues)
+        if any(cue=="sealed" for _,cue in cues):
+            entry=read(project/"cast.json")[actor["cast"]]
+            need(("wardrobe" in entry or entry.get("ref")=="relay") and
+                 "lip_seal" in (project/"film.gd").read_text("utf8"),
+                 "sealed requires the updated Relay player")
+            merge(actor,contact_keys(cues,start/RATE,end/RATE),"lip_seal")
         merge(actor,widths,"lip_shape")
     merge(actor, rows)
     name = f"audio/{args.actor_id}-{uuid4().hex}.wav"

@@ -18,6 +18,22 @@ func run() -> void:
 	desk = load("res://native/atelier.tscn").instantiate()
 	root.add_child(desk)
 	await capture("face")
+	if desk.design.has("parts"):
+		for k in range(5):
+			desk.cycle_speech()
+			await capture("speech"+str(k))
+		desk.set_part(102)
+		await capture("no_headset")
+		desk.set_part(0)
+		desk.page(false)
+		desk.select_clip(1)
+		desk.scrub(.25)
+		desk.set_part(100)
+		desk.set_part(101)
+		desk.set_part(102)
+		await capture("costume")
+		desk.set_part(0)
+		desk.page(true)
 	desk.select_clip(3)
 	for k in [17,26,37,51,61,77,92]:
 		desk.scrub(.01*k)

@@ -209,6 +209,16 @@ def verify_native(project, alias, entry):
             if path.resolve()!=path or not path.is_file() or sha(path)!=digest:
                 raise ValueError(f"Changed native resource: {path}")
     profile=base/"profile.tres"
+    if "wardrobe" in entry:
+        pieces=entry["wardrobe"]
+        if not isinstance(pieces,dict) or "wardrobe.tscn" not in pieces or len(pieces)<2:
+            raise ValueError("Invalid wardrobe inventory")
+        for key,digest in pieces.items():
+            if key!="wardrobe.tscn" and not re.fullmatch(r"parts/[a-z][a-z0-9_]*\.res",key):
+                raise ValueError("Invalid wardrobe filename")
+            path=base/key
+            if path.resolve()!=path or not path.is_file() or sha(path)!=digest:
+                raise ValueError(f"Changed wardrobe resource: {path}")
     if "refs_sha256" in entry:
         source=project/"source"/alias
         index=source/"refs.json"
