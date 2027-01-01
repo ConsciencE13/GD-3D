@@ -83,8 +83,17 @@ class Modules(unittest.TestCase):
         major,minor,patch_id = modules["rig"]["version"].split(".")
         changed = dict(modules,rig=dict(modules["rig"],version=f"{major}.{minor}.{int(patch_id)+1}"))
         release.verify_bumps(["rig"],modules,changed)
-        self.assertEqual(set(release.affected(["rig"],changed)),{"rig","character","animation","catalog","shorts","portrait"})
+        # requires и настоящие импорты: плеер дубля (video) берёт риг и запуск Godot, хотя в карточке их нет.
+        self.assertLessEqual({"rig","character","animation","catalog","shorts","portrait","video","godot","render","quality"},
+                             set(release.affected(["rig"],changed)))
+        self.assertIn("video",release.affected(["godot"],modules))
         self.assertEqual(release.affected(["environment"],modules),["environment"])
+        self.assertEqual(release.affected(["memory"],modules),["memory"])
+        graph = release.imports()
+        self.assertIn("scripts/rig_levels.py",graph["scripts/take.py"])
+        self.assertIn("scripts/pose_fit.py",graph["scripts/action.py"])    # запуск по имени файла
+        self.assertIn("scripts/portrait/build.py",graph["scripts/design_face.py"])
+        self.assertIn("scripts/rig_schema.py",graph["scripts/rig.py"])     # from . import
 
     def test_no_old_runtime(self):
         root = route.ROOT
