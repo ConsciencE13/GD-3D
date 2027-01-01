@@ -172,6 +172,87 @@ def point_names(doc, stage):
             if n not in stage.get("points", {}) and ".reach." not in n]
 
 
+def turned(row, v):
+    """Rotate v by a channel value: quaternion xyzw or Euler degrees in the engine order YXZ."""
+    if len(row) == 4:
+        x, y, z, w = (c/math.hypot(*row) for c in row)
+        t = [2*(y*v[2]-z*v[1]), 2*(z*v[0]-x*v[2]), 2*(x*v[1]-y*v[0])]
+        return [v[0]+w*t[0]+y*t[2]-z*t[1], v[1]+w*t[1]+z*t[0]-x*t[2], v[2]+w*t[2]+x*t[1]-y*t[0]]
+    a, b, c = map(math.radians, row)
+    x, y, z = v[0]*math.cos(c)-v[1]*math.sin(c), v[0]*math.sin(c)+v[1]*math.cos(c), v[2]
+    y, z = y*math.cos(a)-z*math.sin(a), y*math.sin(a)+z*math.cos(a)
+    return [x*math.cos(b)+z*math.sin(b), y, z*math.cos(b)-x*math.sin(b)]
+
+
+def leg_gap(doc, project, who, row, on):
+    """How far the ankles lie beyond a straight leg if they stand on `on`, metres. None: cannot be told."""
+    tracks, scale = doc["tracks"], row.get("scale", 1)
+    seed = project/"source"/str(row.get("cast"))/"base.gdseed"
+    hips = tracks.get(f"{who}.bone.Hips.pos")
+    if not hips or not seed.is_file():
+        return None
+    from pose_fit import skeleton
+    rest, _ = skeleton(project, row["cast"])
+    worst, blank = None, [None]*len(doc["pts"])
+    for side in "LR":
+        length = scale*sum(math.hypot(*map(float, rest[b+side])) for b in ("Leg.", "Shin.", "Boot."))
+        for i, foot in enumerate(tracks.get(f"{who}.step.{side}", [])):
+            mix = tracks.get(f"{who}.step.{side}_mix", blank)[i]
+            if not foot or not hips[i] or (mix and mix[0] < 1):
+                continue
+            root = tracks.get(f"{who}.root", blank)[i] or [0, 0, 0]
+            pelvis = [scale*v for v in hips[i]]
+            if len(root) == 4:
+                pelvis = turned([0, root[3], 0], pelvis)
+            if on != "world":
+                at, turn = (tracks.get(f"{on}.{k}", blank)[i] for k in ("pos", "rot"))
+                if not at:
+                    continue
+                foot = [a+b for a, b in zip(at, turned(turn, foot) if turn else foot)]
+            gap = math.dist(foot, [a+b for a, b in zip(pelvis, root)])-length
+            worst = gap if worst is None else max(worst, gap)
+    return worst
+
+
+def supports(doc):
+    """Props that move by themselves. Only these can carry feet."""
+    return [k for k in names(doc)["prop"] if k+".pos" in doc["tracks"]
+            and not any(v and v[0] for v in doc["tracks"].get(k+".parent", []))]
+
+
+def footing(doc, project, stage, deck=(), fresh=()):
+    """Decide what the feet stand on. step.on comes from --deck, or from leg length when only one answer is possible."""
+    todo, notes = [], []
+    walkers = [w for w in names(doc)["actor"] if any(f"{w}.step.{s}" in doc["tracks"] for s in "LR")]
+    chosen = {}
+    for item in deck or ():
+        who, _, on = item.rpartition("=")
+        need(on == "world" or on in supports(doc), f"--deck {item}: нет предмета {on} со своим каналом pos. Есть: {', '.join(supports(doc)) or 'ничего'}")
+        need(not who or who in walkers, f"--deck {item}: у {who} нет каналов step")
+        need(walkers, "--deck: в карте нет каналов step")
+        chosen.update({w: on for w in ([who] if who else walkers)})
+    for who in walkers:
+        step = stage["actors"][who].setdefault("step", {})
+        for side in "LR":
+            step.setdefault(side, dict(on="world", tip=[0, 0, 0]))
+        if who in chosen:
+            for side in "LR":
+                step[side]["on"] = chosen[who]
+            continue
+        if any(v.get("on", "world") != "world" for v in step.values()):
+            continue
+        gap = {on: leg_gap(doc, project, who, stage["actors"][who], on) for on in ["world", *supports(doc)]}
+        able = [k for k in gap if k != "world" and (gap[k] is None or gap[k] <= .03)]
+        if who in fresh and len(able) == 1 and gap[able[0]] is not None and gap["world"] is not None and gap["world"] > .05:
+            for side in "LR":
+                step[side]["on"] = able[0]
+            notes.append(f"Стопы {who} поставлены на {able[0]}: от пола до них нога не дотянулась бы {gap['world']*1000:.0f} мм")
+        elif able:
+            todo.append(f"проверь actors.{who}.step: сейчас стопы стоят на world, а предмет {', '.join(able)} едет сам. "
+                        f"Стоят на нём: take.py init --update --deck {able[0]}; на полу: --deck world")
+    return todo, notes
+
+
 def draft(doc, project, old, scenery):
     """Add entries for new channel names. Values already edited by hand stay intact."""
     found = names(doc)
@@ -188,8 +269,6 @@ def draft(doc, project, old, scenery):
         row = role.get("cast") or (who if who in bank else next(iter(bank)) if len(bank) == 1 else "")
         stage["actors"].setdefault(who, dict(cast=row, scale=role.get("scale", 1), clip="Stand",
                                              reach={s: dict(tip=[0, 0, 0]) for s in "LR"}))
-        if any(f"{who}.step.{s}" in doc["tracks"] for s in "LR"):
-            stage["actors"][who].setdefault("step", {s: dict(on="world", tip=[0, 0, 0]) for s in "LR"})
         if f"{who}.hand.L" in doc["tracks"] or f"{who}.hand.R" in doc["tracks"]:
             stage["actors"][who].setdefault("hands", ["clip", "relaxed", "grip", "pinch", "point", "fist"])
     hands = [f"{who}.Hand.{s}" for who in stage["actors"] for s in "LR"]
@@ -211,7 +290,7 @@ def hand_shapes(project):
             for k in book if k != "note"}
 
 
-def init(project, blocking, scenery=None, font=None, update=False):
+def init(project, blocking, scenery=None, font=None, update=False, deck=None):
     doc = shotmap.read(blocking)
     names(doc)
     need(not project.is_relative_to(cast.HOME), "Проект должен лежать вне навыка")
@@ -222,7 +301,10 @@ def init(project, blocking, scenery=None, font=None, update=False):
     dest = project/FOLDER
     need(dest.is_dir() if update else not dest.exists(),
          f"Сначала init без --update: нет {dest}" if update else f"Уже есть {dest}. Для новой карты добавь --update")
-    stage = draft(doc, project, shotmap.read(dest/"stage.json") if update else None, scenery)
+    old = shotmap.read(dest/"stage.json") if update else None
+    stage = draft(doc, project, old, scenery)
+    fresh = [k for k, v in stage["actors"].items() if not (old or {}).get("actors", {}).get(k, {}).get("step")]
+    feet, notes = footing(doc, project, stage, deck, fresh)
     if font:
         need(font.suffix.lower() in (".ttf", ".otf", ".woff", ".woff2", ".fnt") and font.is_file(), f"Не шрифт: {font}")
     shapes = hand_shapes(project) if rig_levels else None
@@ -242,8 +324,9 @@ def init(project, blocking, scenery=None, font=None, update=False):
     todo = [f"укажи actors.{k}.cast" for k, v in stage["actors"].items() if not v.get("cast")]
     todo += [f"укажи points.{k}: {{on, at}}" for k in point_names(doc, stage)]
     todo += [f"впиши текст text.{k}.text" for k, v in stage["text"].items() if v.get("text") == k]
+    todo += feet
     return dict(project=str(project), created=made, stage=str(dest/"stage.json"), frames=len(doc["pts"]),
-                unused=names(doc)["unused"], todo=todo, warnings=unseen(project, stage))
+                unused=names(doc)["unused"], todo=todo, notes=notes, warnings=unseen(project, stage))
 
 
 def load(project):
@@ -327,6 +410,11 @@ def check(project, px=5., reach_mm=5., settle_mm=20., out=None):
     anchors = shotmap.compare(target, data["projected"], px)
     reach = {k: dict(mm=round(v[0]*1000, 3), frame=int(v[1])) for k, v in data["misses"].items()}
     problems = [f"{k}: {'нога' if '.step.' in k else 'рука'} не достаёт {v['mm']} мм, кадр {v['frame']}" for k, v in reach.items() if v["mm"] > reach_mm]
+    lost = sorted({k.split(".")[0] for k, v in reach.items() if ".step." in k and v["mm"] > reach_mm
+                   and stage["actors"][k.split(".")[0]].get("step", {}).get(k[-1], {}).get("on", "world") == "world"})
+    if lost and supports(doc):
+        problems.append(f"Стопы {', '.join(lost)} стоят на world, а {', '.join(supports(doc))} едет сам. "
+                        f"Стоят на нём: take.py init PROJECT blocking.json --update --deck {supports(doc)[0]}")
     for key, runs in data["runs"].items():
         for run in runs:
             if run["settle_m"]*1000 > settle_mm:
@@ -407,6 +495,7 @@ def main():
     a.add_argument("--set", dest="scenery", help="площадка NAME.gd из проекта, пустая строка: без площадки")
     a.add_argument("--font", type=Path, help="шрифт надписей, копируется в проект")
     a.add_argument("--update", action="store_true", help="заменить карту и плеер, сохранить правки stage.json")
+    a.add_argument("--deck", nargs="+", metavar="ИМЯ", help="на чём стоят стопы: предмет карты или world; для разных ролей РОЛЬ=ИМЯ")
     a = sub.add_parser("check", help="все кадры без рендера: опоры, руки, хват")
     a.add_argument("project", type=Path)
     a.add_argument("--px", type=float, default=5.)
@@ -422,7 +511,7 @@ def main():
     args = parser.parse_args()
     project = args.project.resolve()
     if args.cmd == "init":
-        return init(project, args.blocking.resolve(), args.scenery, args.font, args.update), 0
+        return init(project, args.blocking.resolve(), args.scenery, args.font, args.update, args.deck), 0
     if args.cmd == "check":
         report = check(project, args.px, args.reach_mm, args.settle_mm, args.out and args.out.resolve())
         return report, 0 if report["ok"] else 2

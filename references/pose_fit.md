@@ -5,8 +5,13 @@
 ```powershell
 python -B scripts/pose_fit.py marks.json staging.json --project PROJECT --actor lina --report fit.json
 python -B scripts/shotmap.py bake LEDGER staging.json blocking.json
-python -B scripts/take.py init PROJECT blocking.json --set environment
+python -B scripts/take.py init PROJECT blocking.json --set surf --deck board
+python -B scripts/take.py check PROJECT
 ```
+
+`--set` называет площадку, её файлы уже должны лежать в `PROJECT` ([surf](surf.md)). Без площадки и опоры убери оба ключа.
+
+`--deck board` ставит стопы на опору: каналы `step` от решателя заданы в её осях, а не в мире. Без ключа `take.py` сам выбирает опору, только если до пола нога не дотянулась бы, и пишет об этом в `notes`. Если подходит и пол, и опора, он оставляет пол и просит решить в `todo`. Танец и бег на полу: `--deck world` или разметка без `deck`.
 
 `--actor` это ID героя в проекте: длины костей берутся из его сборки. `--role` и `--deck` задают имена в каналах, по умолчанию `lead` и `board`. Если своих ключей камеры или рук нужно больше, допиши их в `staging.json` до запекания.
 
@@ -48,7 +53,7 @@ python -B scripts/take.py init PROJECT blocking.json --set environment
 | `limb_ratio` | длина звена в ролике относительно твоего героя. Больше 1,15 или меньше 0,87: у героев разные пропорции. Собери героя с `studio.py --proportions`, [как](studio.md) |
 | `foot_gap_mm` | отрыв лодыжки от опоры в решателе. В плеере его убирает канал `step` |
 
-Затем `take.py check`: для стоп смотри `reach.ACTOR.step.L.mm`. После этого открой пары «исходник и рендер» на ключах и между ними.
+Затем `take.py check`: для стоп смотри `reach.ACTOR.step.L.mm`, должно быть до 1 мм. Десятки миллиметров и больше: стопы стоят не на той опоре, `check` подскажет ключ `--deck`. После этого открой пары «исходник и рендер» на ключах и между ними.
 
 ## Пределы
 
