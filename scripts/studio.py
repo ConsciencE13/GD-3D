@@ -6,6 +6,7 @@ import argparse
 from copy import deepcopy
 import json
 from pathlib import Path
+import subprocess
 import sys
 
 import numpy as np
@@ -283,17 +284,22 @@ def main():
                         help="Уровень рига. Без ключа лучший возможный для этой сетки")
     parser.add_argument("--outfit", choices=("evening", "surf"), default="evening",
                         help="Наряд героини: вечернее платье или спортивный купальник")
-    parser.add_argument("--fabric", choices=tuple(studio_swim.PRINTS), default="hibiscus", help="Принт купальника")
+    parser.add_argument("--fabric", choices=tuple(studio_swim.PRINTS), help="Принт купальника, без ключа hibiscus")
     parser.add_argument("--look", choices=("classic", *studio_makeup.LOOKS),
                         help="Макияж и волосы: natural к платью, island к купальнику, classic прежний портрет")
     parser.add_argument("--proportions", metavar="NAME|FILE.json",
                         help="Длины звеньев относительно обычных: набор "+", ".join(studio_proportions.PRESETS)
                              + " или JSON с ключами "+", ".join(studio_proportions.LIMITS))
     args = parser.parse_args()
-    if args.outfit == "surf" and not isinstance(studio_body.FIGURES[args.figure], studio_body.Female):
+    female = isinstance(studio_body.FIGURES[args.figure], studio_body.Female)
+    if args.outfit == "surf" and not female:
         raise ValueError("Купальник есть только у женских фигур")
+    if args.fabric and args.outfit != "surf":
+        raise ValueError("--fabric это принт купальника: добавь --outfit surf или убери ключ")
+    if args.look not in (None, "classic") and not female:
+        raise ValueError(f"--look {args.look} есть только у женских фигур, у мужских убери ключ")
     return native.create(args.project.resolve(), args.id or args.figure, None,
-                         references=References(args.figure, args.rig, args.outfit, args.fabric, args.look,
+                         references=References(args.figure, args.rig, args.outfit, args.fabric or "hibiscus", args.look,
                                                studio_proportions.load(args.proportions)))
 
 
@@ -302,5 +308,7 @@ if __name__ == "__main__":
         stream.reconfigure(encoding="utf-8", errors="backslashreplace")
     try:
         print(json.dumps(main(), ensure_ascii=False, allow_nan=False))
+    except subprocess.TimeoutExpired as error:
+        raise SystemExit(f"studio: Godot не ответил за {error.timeout:.0f} с. Проверь, не занята ли машина, и повтори") from None
     except (OSError, ValueError, KeyError, TypeError, OverflowError) as error:
         raise SystemExit(f"studio: {error}") from None
