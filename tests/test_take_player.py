@@ -543,6 +543,22 @@ class Engine(unittest.TestCase):
         self.assertEqual(reel.inspect(self.root/"film.mp4")["pts"], meta()["pts"])
 
 
+class Png(unittest.TestCase):
+    def test_threads_write_the_same_bytes(self):
+        from PIL import Image
+        w, h, chosen = 32, 24, list(range(3, 22))
+        frames = np.random.default_rng(1).integers(0, 256, (len(chosen), h, w, 3), np.uint8)
+        with tempfile.TemporaryDirectory() as root:
+            root = Path(root)
+            (root/"raw.rgb").write_bytes(frames.tobytes())
+            (root/"png").mkdir()
+            take.export_png(root/"raw.rgb", root/"png", chosen, w, h)
+            for k, i in enumerate(chosen):
+                Image.fromarray(frames[k]).save(root/"one.png")
+                self.assertEqual((root/"png"/f"{i:05d}.png").read_bytes(), (root/"one.png").read_bytes(), i)
+
+
+
 if __name__ == "__main__":
     if sys.argv[1:2] == ["--build"]:
         build(Path(sys.argv[2]).resolve())

@@ -2,6 +2,7 @@
 """Play a take staged over a video reference: blocking.json channels in, exact RGB frames out."""
 from __future__ import annotations
 import argparse
+from concurrent.futures import ThreadPoolExecutor
 import json
 import math
 import os
@@ -499,6 +500,17 @@ def frame_list(items, count):
     return out
 
 
+def export_png(raw, folder, chosen, w, h):
+    """Кадры RGB8 в PNG теми же байтами, что по одному: сжатие идёт в нескольких потоках."""
+    from PIL import Image
+    workers = min(8, os.cpu_count() or 1)
+    def save(row):
+        Image.frombytes("RGB", (w, h), row[1]).save(folder/f"{row[0]:05d}.png")
+    with raw.open("rb") as stream, ThreadPoolExecutor(workers) as pool:
+        for start in range(0, len(chosen), workers):        # В памяти не больше одного кадра на поток.
+            list(pool.map(save, [(i, stream.read(w*h*3)) for i in chosen[start:start+workers]]))
+
+
 def render(project, dest, frames=None, width=None, png=None):
     doc, stage, _ = load(project)
     chosen = frame_list(frames, len(doc["pts"]))
@@ -519,11 +531,8 @@ def render(project, dest, frames=None, width=None, png=None):
         data = launch(project, tmp, job, len(chosen), size)
         need(raw.stat().st_size == size*len(chosen), "Неполный файл RGB")
         if png:
-            from PIL import Image
             png.mkdir()
-            with raw.open("rb") as stream:
-                for i in chosen:
-                    Image.frombytes("RGB", (w, h), stream.read(size)).save(png/f"{i:05d}.png")
+            export_png(raw, png, chosen, w, h)
         raw.rename(dest)
     full = len(chosen) == len(doc["pts"]) and [w, h] == doc["size"]
     report = dict(frames=chosen, size=[w, h], pts=[doc["pts"][i] for i in chosen], source_sha256=doc["source_sha256"],
