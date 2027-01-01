@@ -4,6 +4,7 @@ from pathlib import Path
 import sys
 import tempfile
 import unittest
+from unittest.mock import patch
 
 import numpy as np
 from PIL import Image
@@ -97,6 +98,22 @@ class Makeup(unittest.TestCase):
             part.pop("weld")
         normals = pair_rig._geometry([a, b], 1.)[0][1]
         self.assertGreater(np.abs(normals[2]-normals[4]).max(), .5)
+
+
+class Options(unittest.TestCase):
+    """Ключ, который ничего не меняет, называется, а не пропадает."""
+    def test_look_and_fabric_are_not_ignored(self):
+        with tempfile.TemporaryDirectory() as d, patch.object(studio.native, "create") as create:
+            for args, word in ((["--figure", "man", "--look", "island"], "--look"),
+                               (["--figure", "woman", "--fabric", "hibiscus"], "--fabric")):
+                with self.subTest(args=args), patch.object(sys, "argv", ["studio.py", d+"/p", *args]):
+                    with self.assertRaisesRegex(ValueError, word):
+                        studio.main()
+            create.assert_not_called()
+            for args in (["--figure", "man", "--look", "classic"], ["--figure", "woman", "--outfit", "surf"]):
+                with self.subTest(args=args), patch.object(sys, "argv", ["studio.py", d+"/p", *args]):
+                    studio.main()
+            self.assertEqual(create.call_args.kwargs["references"].fabric, "hibiscus")
 
 
 if __name__ == "__main__":

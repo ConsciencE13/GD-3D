@@ -16,8 +16,7 @@ import route
 import release
 import doctor
 
-# Не падают, но русский текст отказа пока уходит кодами \uXXXX. Файлы соседних потоков 0.6:
-# после их правок строку можно убрать.
+# Команды, чей русский отказ пока уходит кодами \uXXXX. Список должен оставаться пустым.
 CP1252_WAITING = set()
 
 
@@ -226,6 +225,30 @@ class Modules(unittest.TestCase):
         for p in folder.iterdir():
             if p.is_file() and p.suffix in {".js",".css",".html"}:
                 self.assertNotRegex(p.read_text("utf8"),r"https?://|fetch\s*\(|WebSocket\s*\(|XMLHttpRequest")
+
+    def test_apply_keeps_the_previous_sliders(self):
+        import web_profile as form
+        values = dict.fromkeys(form.FIELDS, 5)
+        with tempfile.TemporaryDirectory() as d:
+            project = Path(d)
+            profile = project/"cast/em/profile.tres"
+            profile.parent.mkdir(parents=True)
+            source = project/"new.json"
+            source.write_text(json.dumps(dict(format=form.FORMAT, actor="em", seed_sha256="a"*64, values=values)), "utf8")
+
+            def apply(text):
+                def godot(*_):
+                    profile.write_text(text, "utf8")
+                    return values
+                with patch.object(form, "actor_key", return_value="a"*64), patch.object(form, "call_godot", godot):
+                    return form.apply_json(project, "em", source)
+
+            profile.write_text("first", "utf8")
+            one = apply("second")
+            two = apply("third")
+            self.assertEqual([Path(r["previous"]).read_text("utf8") for r in (one, two)], ["first", "second"])
+            self.assertIsNone(apply("third")["previous"])
+            self.assertEqual(len(list((project/"profile_backups").iterdir())), 2)
 
     def test_signed_profile(self):
         import web_profile as form

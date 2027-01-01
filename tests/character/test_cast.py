@@ -15,6 +15,24 @@ import validate
 
 
 class Cast(unittest.TestCase):
+    def test_interrupted_import_can_be_repeated(self):
+        """Ctrl+C посреди регистрации не оставляет файл, из-за которого повтор отвечает «ID занят»."""
+        with tempfile.TemporaryDirectory() as d:
+            project = Path(d).resolve()
+            (project/"cast.json").write_text("{}", "utf8")
+            model = project/"model.glb"
+            model.write_bytes(b"glb")
+            entry = dict(sha256=cast.sha(model), joints=32, clips=[])
+            with patch.object(cast, "inspect", return_value=entry):
+                with patch.object(cast, "write", side_effect=KeyboardInterrupt), self.assertRaises(KeyboardInterrupt):
+                    cast.add_actor(project, "em", None, {}, model)
+                self.assertFalse((project/"cast/em.glb").exists())
+                self.assertFalse((project/".cast-writer").exists())
+                cast.add_actor(project, "em", None, {}, model)
+            (project/".cast-writer").mkdir()
+            with self.assertRaisesRegex(ValueError, "cast-writer"), cast.cast_lock(project):
+                pass
+
     def test_recast_and_dialogue_without_catalog(self):
         with tempfile.TemporaryDirectory() as tmp, patch("cast.catalog",side_effect=AssertionError):
             project=Path(tmp).resolve()/"scene"

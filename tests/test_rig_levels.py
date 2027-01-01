@@ -1,5 +1,7 @@
 """Уровни рига core, hands, full: порядок костей, веса, клипы, выбор уровня и правила."""
+import contextlib
 from copy import deepcopy
+import io
 import json
 import os
 from pathlib import Path
@@ -17,6 +19,7 @@ import cast
 import gd
 import pair
 import pair_rig
+import rig_grasp
 import rig_levels as levels
 import rig_schema as schema
 import studio
@@ -314,6 +317,95 @@ class RigLevelTests(unittest.TestCase):
                 self.assertLess(row[key], .2, key)
             self.assertTrue(all(0 <= v < .2 for v in row["hands"].values()))
             self.assertLess(row["mirror_mm"], .01)
+
+
+GOOD = dict(pad_gap_mm=.5, deepest_mm=-1.5)
+BAD = dict(pad_gap_mm=27.6, deepest_mm=16.5)
+ITEM = dict(size=[45, 20, 160], at=[0, 0, 0], turn=[0, 0, 0], bones={})
+
+
+def report(**fingers):
+    return {name: dict(fingers.get(name, GOOD)) for name in rig_grasp.FINGERS}
+
+
+class GraspSave(unittest.TestCase):
+    """Неудачный хват виден и не сохраняется молча, прежняя форма не затирается."""
+    def setUp(self):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.project = Path(folder.name)
+        self.book = self.project/"hands.json"
+        self.book.write_text(json.dumps(dict(note="x", mine=dict(size=[1, 2, 3]))), encoding="utf8")
+
+    def call(self, *args, fingers=None, name="remote"):
+        """Код выхода и отчёт команды без самого расчёта позы."""
+        out = io.StringIO()
+        solved = (dict(ITEM), fingers or report())
+        with patch.object(rig_grasp, "solve", return_value=solved), \
+             patch.object(sys, "argv", ["rig_grasp.py", name, "--box", "45", "20", "160", *map(str, args)]), \
+             contextlib.redirect_stdout(out):
+            code = rig_grasp.run()
+        return code, json.loads(out.getvalue())
+
+    def saved(self):
+        return json.loads(self.book.read_text(encoding="utf8"))
+
+    def test_problems_name_the_finger_and_the_millimetres(self):
+        self.assertEqual(rig_grasp.problems(report()), [])
+        found = rig_grasp.problems(report(Little=BAD, Thumb=dict(pad_gap_mm=.1, deepest_mm=-4.8)))
+        self.assertEqual(len(found), 2)
+        self.assertRegex(" | ".join(found), r"Little: .*27\.6 мм")
+        self.assertRegex(" | ".join(found), r"Thumb: .*4\.8 мм")
+
+    def test_good_grasp_is_saved(self):
+        code, out = self.call("--save", self.project)
+        self.assertEqual((code, out["problems"], out["saved"]), (0, [], True))
+        self.assertEqual(set(self.saved()), {"note", "mine", "remote"})
+        self.assertEqual([p.name for p in self.project.iterdir()], ["hands.json"])
+
+    def test_failed_grasp_is_not_saved_without_force(self):
+        before = self.book.read_bytes()
+        code, out = self.call("--save", self.project, fingers=report(Little=BAD))
+        self.assertEqual((code, out["saved"]), (2, False))
+        self.assertTrue(out["problems"])
+        self.assertEqual(self.book.read_bytes(), before)
+        code, out = self.call("--save", self.project, "--force", fingers=report(Little=BAD))
+        self.assertEqual((code, out["saved"]), (0, True))
+        self.assertTrue(out["problems"])
+        self.assertIn("remote", self.saved())
+
+    def test_failed_grasp_in_a_file_is_marked(self):
+        target = self.project/"shape.json"
+        code, out = self.call("--out", target, fingers=report(Little=BAD))
+        self.assertEqual((code, out["saved"]), (2, True))
+        self.assertTrue(out["problems"] and target.is_file())
+
+    def test_existing_shape_needs_replace(self):
+        before = self.book.read_bytes()
+        with self.assertRaisesRegex(ValueError, "--replace"):
+            self.call("--save", self.project, name="mine")
+        self.assertEqual(self.book.read_bytes(), before)
+        code, _ = self.call("--save", self.project, "--replace", name="mine")
+        self.assertEqual(code, 0)
+        self.assertEqual(self.saved()["mine"]["size"], ITEM["size"])
+
+    def test_interrupted_write_keeps_the_book(self):
+        before = self.book.read_bytes()
+        with patch("os.replace", side_effect=OSError("stop")), self.assertRaises(OSError):
+            self.call("--save", self.project)
+        self.assertEqual(self.book.read_bytes(), before)
+        self.assertEqual([p.name for p in self.project.iterdir()], ["hands.json"])
+
+    def test_replace_without_save_is_named(self):
+        with self.assertRaisesRegex(ValueError, "--replace"):
+            self.call("--out", self.project/"shape.json", "--replace")
+
+    def test_names_are_checked_before_the_long_solve(self):
+        with patch.object(rig_grasp, "solve", side_effect=AssertionError("solve")), \
+             patch.object(sys, "argv", ["rig_grasp.py", "phone", "--box", "70", "10", "146", "--save", str(self.project)]), \
+             self.assertRaisesRegex(ValueError, "встроенной"):
+            rig_grasp.run()
+
 
 
 if __name__ == "__main__":

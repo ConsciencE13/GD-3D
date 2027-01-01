@@ -374,6 +374,19 @@ def read_seed(path):
     return info, data, tracks
 
 
+def hips_range(info):
+    """Где может быть таз героя с пропорциями относительно обычной дорожки.
+
+    Стоя он выше ровно на удлинение ног, в позах клипов остаётся в этих пределах с запасом 6 см.
+    Возвращает (удлинение ног в метрах, множитель роста), низ и верх.
+    """
+    import studio_proportions as form
+    values = info["proportions"]
+    unit = form.Form(values).unit
+    legs = ((values["shin"]-1)*(form.KNEE-form.ANKLE) + (values["thigh"]-1)*(form.HIP-form.KNEE))*info["scale"]*unit
+    return (legs, unit), min(0., legs)-.06, max(0., legs)+.06
+
+
 def audit(project, actor):
     """Сверить уровень рига нативного героя: рецепт, запись исполнителя, кости, веса, клипы, правила."""
     def need(ok, text):
@@ -405,6 +418,12 @@ def audit(project, actor):
             if ".translation." in key and "proportions" in info:    # таз пересчитан под длину ног
                 need(info["proportions"] == recipe.get("proportions"), "пропорции в рецепте и сетке различаются")
                 need(key in tracks and np.array_equal(tracks[key][:, 0], value[:, 0]), "изменено время дорожки "+key)
+                legs, low, high = hips_range(info)
+                moved = tracks[key][:, 1:] - value[:, 1:].astype(float)*info["scale"]*legs[1]
+                need(np.abs(moved[:, [0, 2]]).max() < 1e-4, "таз сдвинут в сторону: "+key)
+                need(low <= moved[:, 1].min() and moved[:, 1].max() <= high, "высота таза не от этих пропорций: "+key)
+                need(not key.startswith("Stand.") or np.abs(moved[:, 1]-legs[0]).max() < .02,
+                     "высота таза не от этих пропорций: "+key)
                 continue
             if ".translation." in key:
                 value[:, 1:] = (value[:, 1:].astype(float)*info["scale"]).astype("<f4")

@@ -153,7 +153,8 @@ def cast_lock(project):
     try:
         lock.mkdir()
     except FileExistsError:
-        raise ValueError("Another cast update is in progress. Retry after the writer exits.") from None
+        raise ValueError(f"Another cast update is in progress. Retry after the writer exits. "
+                         f"If no writer is running, remove the empty folder {lock}") from None
     try:
         yield
     finally:
@@ -184,7 +185,7 @@ def add_actor(project,alias,ref,refs,model=None):
         with model.open("rb") as f, target.open("xb") as dst:
             try:
                 shutil.copyfileobj(f,dst)
-            except Exception:
+            except BaseException:
                 dst.close()
                 target.unlink()
                 raise
@@ -192,7 +193,7 @@ def add_actor(project,alias,ref,refs,model=None):
             if sha(target)!=entry["sha256"]:
                 raise ValueError("GLB changed during import")
             write(registry,bank)
-        except Exception:
+        except BaseException:
             target.unlink()
             raise
     return entry
@@ -256,7 +257,7 @@ def add_native(project,source,key):
                 shutil.copyfile(HOME/"assets/native"/name,added[-1])
             verify_native(project,key,entry)
             write(registry,{**bank,key:entry})
-        except Exception:
+        except BaseException:
             for folder in places:
                 shutil.rmtree(folder,ignore_errors=True)
             for path in added:

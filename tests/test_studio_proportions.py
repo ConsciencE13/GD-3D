@@ -7,6 +7,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from zipfile import ZipFile
 
 import numpy as np
 
@@ -81,6 +82,7 @@ class Built(unittest.TestCase):
     def setUpClass(cls):
         folder = tempfile.TemporaryDirectory()
         cls.addClassCleanup(folder.cleanup)
+        cls.root = Path(folder.name)
         cls.seeds, cls.specs, original = {}, {}, native.write_geometry
 
         def twice(path, spec, trunk, coat, fit, skull, face, head, *, rig_level, finish, form):
@@ -159,6 +161,30 @@ class Built(unittest.TestCase):
                 for key in set(first[2]) | set(second[2]):
                     if ".rotation." in key:
                         np.testing.assert_array_equal(first[2][key], second[2][key])
+
+    def test_audit_checks_the_hips_height(self):
+        info, _, tracks = self.seeds["surf", "long"]
+        spec = dict(self.specs["surf"], rig=info["rig_level"])
+        key = "Stand.translation.Hips"
+        plain = self.seeds["surf", "plain"][2][key]
+        for name, track in (("ok", tracks[key]), ("not_settled", plain), ("sunk", tracks[key]-[0, 0, .3, 0]),
+                            ("slid", tracks[key]+[0, .05, 0, 0])):
+            project = self.root/("audit_"+name)
+            source = project/"source"/"x"
+            source.mkdir(parents=True)
+            with ZipFile(self.root/"surf"/"base.gdseed") as old, ZipFile(source/"base.gdseed", "w") as new:
+                for item in old.namelist():
+                    new.writestr(item, np.asarray(track, "<f4").tobytes() if item == key else old.read(item))
+            (source/"design.json").write_text(json.dumps(spec), encoding="utf8")
+            entry = dict(ref="native", joints=len(info["names"]),
+                         rig=dict(level=info["rig_level"], groups=info["rig_groups"]))
+            (project/"cast.json").write_text(json.dumps(dict(x=entry)), encoding="utf8")
+            with self.subTest(name=name):
+                if name == "ok":
+                    self.assertEqual(rig_levels.audit(project, "x")["actor"], "x")
+                else:
+                    with self.assertRaisesRegex(ValueError, "таз"):
+                        rig_levels.audit(project, "x")
 
     def test_recipe(self):
         for name, spec in self.specs.items():
