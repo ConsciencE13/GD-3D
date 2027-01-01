@@ -93,7 +93,7 @@ def _matrix(part, key, width):
 def _geometry(parts, scale, joint=None):
     if not isinstance(parts, (list, tuple)) or not parts:
         raise ValueError("Expected nonempty parts")
-    chunks = []
+    chunks, welds = [], {}
     offset = dropped = 0
     for part in parts:
         if not isinstance(part, dict):
@@ -131,13 +131,34 @@ def _geometry(parts, scale, joint=None):
         if len(empty):
             _, first = np.unique(index, return_index=True)
             normals[empty] = cross[live][first[empty] // 3]
+        if part.get("weld"):        # швы UV одной поверхности не должны ломать свет
+            welds.setdefault(part["weld"], []).append((len(chunks), pos[kept], normals.copy()))
         normals /= np.linalg.norm(normals, axis=1, keepdims=True)
+        if part.get("soften"):      # доля нормали гладкого овала: (центр в метрах, 0..1)
+            centre, amount = part["soften"]
+            ray = pos[kept]-np.asarray(centre)*scale
+            ray /= np.maximum(np.linalg.norm(ray, axis=1, keepdims=True), 1e-9)
+            normals = normals*(1-amount)+ray*amount
+            normals /= np.maximum(np.linalg.norm(normals, axis=1, keepdims=True), 1e-9)
         chunks.append((pos[kept], normals.astype("<f4"), uv[kept].astype("<f4"),
                        colors[kept].astype("<f4"), ids[kept], weights[kept],
                        (index + offset).astype("<u4")))
         offset += len(kept)
     if not chunks:
         raise ValueError("No nondegenerate triangles in parts")
+    for rows in welds.values():
+        spot = np.concatenate([p for _, p, _ in rows]).round(5)
+        _, same = np.unique(spot, axis=0, return_inverse=True)
+        total = np.zeros((same.max()+1, 3))
+        np.add.at(total, same.ravel(), np.concatenate([n for *_, n in rows]))
+        total = total[same.ravel()]
+        size = np.linalg.norm(total, axis=1, keepdims=True)
+        start = 0
+        for index, p, _ in rows:
+            part = slice(start, start+len(p))
+            good = size[part, 0] > 1e-12
+            chunks[index][1][good] = (total[part]/np.maximum(size[part], 1e-12))[good]
+            start += len(p)
     return [np.concatenate(column) for column in zip(*chunks)], dropped
 
 

@@ -35,6 +35,7 @@ func _ready() -> void:
 	var args := OS.get_cmdline_user_args()
 	if "--take-job" in args:
 		job = _json(args[args.find("--take-job") + 1])
+		get_window().unfocusable = true		# служебная съёмка не забирает фокус
 	clock = Clock.new(folder.path_join("blocking.json"))
 	stage = _json(folder.path_join("stage.json"))
 	var look: Dictionary = stage.get("look", {})
@@ -95,7 +96,7 @@ func _mount(look: Dictionary) -> String:
 			SkinBridge.apply(a.model, spec.get("skin", look.get("skin", "cinema")))
 		a.gltf_state = null
 		a.scale = Vector3.ONE * float(spec.get("scale", 1.0))
-		actors[id] = {"node": a, "rig": a.skeleton, "native": native, "bones": [], "late": [], "reach": spec.get("reach", {}),
+		actors[id] = {"node": a, "rig": a.skeleton, "native": native, "bones": [], "late": [], "reach": spec.get("reach", {}), "step": spec.get("step", {}),
 			"hands": spec.get("hands", []), "drive": null, "rules": [], "follow": float(spec.get("rig_follow", 1.0))}
 		# Rig levels above RIG-32 derive phalanges and twist bones from the old ones.
 		if a.skeleton.has_meta(&"rig_drive") and ResourceLoader.exists("res://drive.gd"):
@@ -262,7 +263,7 @@ func sample(i: int) -> void:
 		_set_prop(props[id], _prop(id, i, _run(props[id], i)))
 		var shown: Variant = value(id + ".visible", i)
 		props[id].node.visible = props[id].shown if shown == null else shown[0] > .5
-	if backdrop != null:
+	if backdrop != null and backdrop.has_method("sample"):
 		backdrop.sample(clock.data.pts[i])
 	if lens != null:
 		var depth: Variant = value("focus.depth", i)
@@ -314,6 +315,7 @@ func _actor(id: String, i: int) -> void:
 		_hand(a, rig, value("%s.hand.%s" % [id, side], i), "." + side, extra)
 	_bones(rig, a.bones, i)
 	for side in ["L", "R"]:
+		_step(id, side, i)
 		_reach(id, side, i)
 	if a.drive != null:
 		for rule: Dictionary in a.rules:
@@ -367,6 +369,47 @@ func _hand(a: Dictionary, rig: Skeleton3D, row: Variant, side: String, extra: Di
 			extra[index] = q
 		else:
 			rig.set_bone_pose_rotation(index, q)
+
+
+## A foot planted on the world or on a moving support (`step.L.on`). The knee keeps the side
+## it has in the bone pose, so a fitted leg only loses its slip.
+func _step(id: String, side: String, i: int) -> void:
+	var key := "%s.step.%s" % [id, side]
+	var point: Variant = value(key, i)
+	if point == null:
+		return
+	var blend: Variant = value(key + "_mix", i)
+	var mix: float = 1.0 if blend == null else blend[0]
+	var turn: Variant = value(key + "_rot", i)
+	var node: Node3D = actors[id].node
+	var rig: Skeleton3D = actors[id].rig
+	var spec: Dictionary = actors[id].step.get(side, {})
+	var base := support(spec.get("on", "world"), i)
+	if turn != null:
+		turn = base.basis * Basis(_q(turn))
+	var target := base * _v(point)
+	var joint := func(bone: String) -> Vector3:
+		return (rig.global_transform * rig.get_bone_global_pose(rig.find_bone(bone + side))).origin
+	var hip: Vector3 = joint.call("Leg.")
+	var pole: Vector3 = joint.call("Shin.") - (hip + joint.call("Boot.")) * .5
+	if pole.length() < .01:
+		pole = node.global_basis * Vector3.BACK
+	var guide: Variant = value(key + "_pole", i)
+	if guide != null:
+		pole = _v(guide) - hip
+	var tip := _v(spec.get("tip", [0, 0, 0]))
+	Ik.step(rig, side, target, tip, pole, turn, mix)
+	if mix >= 1.0:
+		var got := (rig.global_transform * rig.get_bone_global_pose(rig.find_bone("Boot." + side))) * tip
+		if not misses.has(key) or got.distance_to(target) > misses[key][0]:
+			misses[key] = [got.distance_to(target), i]
+
+
+## Where a support stands on frame i. Props are placed after actors, so read its channels directly.
+func support(on: String, i: int) -> Transform3D:
+	if props.has(on):
+		return _prop(on, i, {"from": shot_start(i), "on": "world", "start": null})
+	return place(on)
 
 
 func _reach(id: String, side: String, i: int) -> void:
@@ -425,8 +468,12 @@ func _bind() -> String:
 				elif value(id + ".pos", i) != null:
 					run.offset = hand.affine_inverse() * _prop(id, i, {"from": i, "on": "world", "start": null})
 				elif p.grip.has(on):
-					var g: Dictionary = p.grip[on]
-					run.offset = Transform3D(Basis(_q(g.get("rot", [0, 0, 0]))), _v(g.get("at", [0, 0, 0])))
+					var g: Variant = p.grip[on]
+					if g is String:
+						# A named hand shape knows where its object sits in the palm.
+						run.offset = actors[on.get_slice(".", 0)].node.hand_object(on.right(1), g)
+					else:
+						run.offset = Transform3D(Basis(_q(g.get("rot", [0, 0, 0]))), _v(g.get("at", [0, 0, 0])))
 				else:
 					return "%s: план с кадра %d начинается с предметом в руке. Задай %s.pos на этом кадре или grip" % [id, i, id]
 			elif not first:

@@ -55,7 +55,7 @@ func run() -> void:
 		out.named_kept = rad_to_deg(sk.get_bone_pose_rotation(mid).angle_to(same))
 	rig.pose(1.8)
 	out.hands = {}
-	for shape in ["relaxed", "fist", "point", "pinch", "grip", "glass", "phone"]:
+	for shape in ["relaxed", "fist", "point", "pinch", "grip", "glass", "phone", "flip", "flip_open"]:
 		var ok: bool = rig.hand_pose("R", shape, .5) and rig.hand_pose("L", shape, 1.0, .05)
 		var once := poses(sk)
 		rig.hand_pose("R", shape, .5)

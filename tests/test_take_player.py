@@ -261,10 +261,17 @@ class Contract(unittest.TestCase):
                 ("lead.reach.L", [0, 0], "чисел в ключе"), ("cup.parent", [2], "parents"),
                 ("cup.parent", [.5], "parents"), ("focus.depth", [0], "больше 0"),
                 ("lead.reach.R", [0, 1, 0], "сразу"), ("friend.root", [0, 0, 0], "actors.friend"),
-                ("cup.root", [0, 0, 0], "Одно имя")):
+                ("cup.root", [0, 0, 0], "Одно имя"), ("lead.step.L", [0, 0], "чисел в ключе")):
             tracks = dict(self.doc["tracks"], **{name: [row]*n})
             with self.subTest(name=name, row=row), self.assertRaisesRegex(ValueError, text):
                 take.inspect(dict(self.doc, tracks=tracks), self.stage)
+        self.stage["actors"]["lead"]["step"] = {"L": {"on": "cup"}}
+        with self.assertRaisesRegex(ValueError, "не может лежать в руке"):
+            take.inspect(self.doc, self.stage)
+        self.stage["actors"]["lead"]["step"] = {"L": {"on": "board"}}
+        with self.assertRaisesRegex(ValueError, "world или предмет"):
+            take.inspect(self.doc, self.stage)
+        del self.stage["actors"]["lead"]["step"]
         self.stage["props"]["cup"]["parents"] = ["world", "lead.Palm.L"]
         with self.assertRaisesRegex(ValueError, "АКТЁР.КОСТЬ"):
             take.inspect(self.doc, self.stage)
@@ -329,6 +336,27 @@ class Engine(unittest.TestCase):
         np.testing.assert_allclose(step(cup)[16:45], step(hand)[16:45], atol=2e-5)   # Rigid while held.
         self.assertLess(step(cup)[45], 1e-6)                                         # Frame 46: released.
         np.testing.assert_allclose(cup[46:, :3], [END]*(len(cup)-46), atol=1e-4)
+
+    def test_foot_stays_on_a_moving_support(self):
+        """Кружка едет и крутится вместо доски: лодыжка держит точку в её осях на каждом кадре."""
+        path, sheet = self.project/"reference/blocking.json", self.project/"reference/stage.json"
+        for file in (path, sheet):
+            self.addCleanup(file.write_text, file.read_text("utf-8"), "utf-8")
+        doc, stage = (json.loads(f.read_text("utf-8")) for f in (path, sheet))
+        n = len(doc["pts"])
+        drop = ("cup.", "lead.reach")
+        doc["tracks"] = {k: v for k, v in doc["tracks"].items() if not k.startswith(drop)}
+        turn = [[0, math.sin(i*.01), 0, math.cos(i*.01)] for i in range(n)]
+        doc["tracks"] |= {"cup.pos": [[.1, .12+.001*i, .05+.002*i] for i in range(n)], "cup.rot": turn,
+                          "lead.step.L": [[.02, .10, .04]]*n}
+        stage["points"] = {}
+        stage["actors"]["lead"] = dict(cast="lead", step={"L": dict(on="cup")})
+        path.write_text(json.dumps(doc), "utf-8")
+        sheet.write_text(json.dumps(stage), "utf-8")
+        report = take.check(self.project, reach_mm=.1, out=self.root/"foot")
+        self.assertTrue(report["ok"], report["problems"])
+        self.assertEqual(report["order_drift"], 0)
+        self.assertLess(report["reach"]["lead.step.L"]["mm"], .1)
 
     def test_release_gap_is_eased(self):
         path = self.project/"reference/blocking.json"

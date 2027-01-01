@@ -24,7 +24,7 @@ def write_seed(path: Path, spec, rig_level="core"):
     return write_geometry(path, spec, trunk, coat, fit, skull, face, head, rig_level=rig_level)
 
 
-def write_geometry(path: Path, spec, trunk, coat, fit, skull, face, head, *, rig_level="core"):
+def write_geometry(path: Path, spec, trunk, coat, fit, skull, face, head, *, rig_level="core", finish=None):
     """Pack either a parametric design or a fitted pair of sheets for build.gd."""
     skeleton = chosen = None
     source = skull
@@ -36,6 +36,8 @@ def write_geometry(path: Path, spec, trunk, coat, fit, skull, face, head, *, rig
         # Высоты глаз, носа и подбородка прежней сетки: после уплотнения их не посчитать по строкам.
         rows = np.unique(source[0]["positions"][:, 1])
         marks["landmarks_mm"] = [float(rows[k]*1000) for k in (22, 16, 0)]
+    if finish:                  # макияж рисуется после разметки глаз и губ
+        face = finish(trunk, skull, coat, face)
     atlas = pair._atlas(trunk, skull, coat, face)
     scale = spec["cm"] / 176.9
     arrays, dropped = rig._geometry(trunk + skull, scale, skeleton and skeleton.joint)

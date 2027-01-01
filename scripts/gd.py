@@ -81,19 +81,36 @@ def _finish(p,timeout,progress):
                 raise ValueError(f"Godot PID {p.pid} остановлен: нет нового кадра {timeout:g} с, готово {done}. "
                                  "На медленной машине задай больше секунд в GDPSX_STALL") from None
 
+def hidden():
+    """Ключи Popen для служебного запуска: без консоли поверх работы пользователя."""
+    if not WIN:
+        return {}
+    si=subprocess.STARTUPINFO()
+    si.dwFlags|=subprocess.STARTF_USESHOWWINDOW
+    si.wShowWindow=0
+    return dict(creationflags=subprocess.CREATE_NO_WINDOW,startupinfo=si)
+
+def stop(p):
+    """Завершить и движок под консольной обёрткой Windows, иначе он остаётся висеть и держит журнал."""
+    if WIN and p.poll() is None:
+        subprocess.run(["taskkill","/PID",str(p.pid),"/T","/F"],stdout=subprocess.DEVNULL,
+                       stderr=subprocess.DEVNULL,**hidden())
+        try:
+            p.wait(5)
+        except subprocess.TimeoutExpired:
+            pass
+        time.sleep(.4)      # дочерний процесс отдаёт файлы чуть позже обёртки
+    if p.poll() is None:
+        p.kill()
+
 def run(cmd,root,timeout=90,env=None,progress=None):
-    kwargs={}
-    if WIN:
-        si=subprocess.STARTUPINFO()
-        si.dwFlags|=subprocess.STARTF_USESHOWWINDOW
-        si.wShowWindow=0
-        kwargs=dict(creationflags=subprocess.CREATE_NO_WINDOW,startupinfo=si)
+    kwargs=hidden()
     with _spawn([str(x) for x in cmd],cwd=root,env=env,stdout=subprocess.PIPE,stderr=subprocess.PIPE,
                 encoding="utf-8",errors="replace",**kwargs) as p:
         try:
             stdout,stderr=_finish(p,timeout,progress)
         except (subprocess.TimeoutExpired,ValueError):
-            p.kill()
+            stop(p)
             p.communicate()
             raise
     text=re.sub(r"\x1b\[[0-9;]*m","",stdout+"\n"+stderr).strip()

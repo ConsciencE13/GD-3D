@@ -51,7 +51,8 @@ Godot нет, рендер падает или идёт долго: [запус�
    ```bash
    python3 -B scripts/shotmap.py bake "JOB/ledger" "staging.json" "PROJECT/blocking.json"
    ```
-   Готовый плеер читает карту сам: камера, поза, IK рук, предмет в кисти, надпись. Каналы: [плеер дубля](references/take_player.md).
+   Сложное движение тела (серф, танец, бег) не ставь на глаз: разметь суставы на ключах и запусти `scripts/pose_fit.py`. [Поза по точкам](references/pose_fit.md)
+   Готовый плеер читает карту сам: камера, поза, IK рук и ног, предмет в кисти, надпись. Каналы: [плеер дубля](references/take_player.md).
    ```bash
    python3 -B scripts/take.py init "PROJECT" "PROJECT/blocking.json"     # затем check и render, см. --help
    ```
@@ -78,11 +79,12 @@ Godot нет, рендер падает или идёт долго: [запус�
 ## 3. Персонаж
 
 - По листам анфас и профиль: `scripts/native_refs.py PROJECT ID --body BODY.png --head HEAD.png`. Для героини ролика подбери чистые кадры лица и роста, скрытое достраивай и помечай как догадку. [Нативная сборка](references/native.md)
-- Без листов: `scripts/studio.py PROJECT --figure woman --id lina`, восемь фигур. По описанию: `scripts/design.py --native`. Релей: `scripts/relay.py PROJECT`. [Студия](references/studio.md)
+- Без листов: `scripts/studio.py PROJECT --figure woman --id lina`, восемь фигур. Купальник: `--outfit surf --fabric hibiscus`, макияж: `--look natural|island`. По описанию: `scripts/design.py --native`. Релей: `scripts/relay.py PROJECT`. [Студия](references/studio.md)
 - Передай автору созданный `ID.html`: семь ползунков лица и пять тела. Его JSON применяй как есть через `scripts/web_profile.py PROJECT ID --apply FILE.json`. Значения не «улучшай», контрольную сумму не переписывай. [Профиль](references/web_profile.md)
 - Образец качества новых лиц: нативная Кейт из `assets/pair/kate/`. Старый kate.glb и каталог образцом не служат.
 - Готовый GLB оставь в его формате. Ползунки работают только на нативной сетке с 12 формами.
 
+- Телефон, карта, пульт: форма `phone`, `flip` или `flip_open`, для другого размера `scripts/rig_grasp.py`. Положение предмета бери из `hand_object()`, не подгоняй рукой.
 - Новые герои из `studio.py` и `native_refs.py` получают риг `full` (77 костей и больше: фаланги, скручивание, лицо, пряди); если сетка не тянет, уровень понизится с причиной в отчёте. Выбор вручную: `--rig core|hands|full`. Старые проекты, GLB и Релей остаются на 32 костях. [Уровни рига](references/rig_levels.md)
 
 ## 4. Остальные задачи

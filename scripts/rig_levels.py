@@ -207,14 +207,19 @@ def _tagged(parts, kind, side):
     return [i for i, p in enumerate(parts) if p.get("tag") == (kind, side)]
 
 
-def _hands(trunk, skeleton, fit, **_):
+def _hands(trunk, skeleton, fit, *, image=None, coat=None, **_):
     import rig_hand
+    style = dict(fit.get("hand_style", {}))
+    if "polish" in style:       # пиксель образца на портрете -> UV общего атласа
+        x, y = style["polish"]
+        style["polish"] = (x/coat.width, (coat.height+4+y)/coat.height)
     for side in schema.SIDES:
         old = _tagged(trunk, "hand", side)
         if len(old) != 6:
             raise Unsupported("у сетки нет размеченной кисти (ожидались ладонь и пять пальцев)")
         arm = _tagged(trunk, "arm", side)
-        part = rig_hand.place(trunk[old[0]], trunk[arm[0]] if arm else None, skeleton, side)
+        part = rig_hand.place(trunk[old[0]], trunk[arm[0]] if arm else None, skeleton, side,
+                              **style)
         for index in reversed(old[1:]):
             del trunk[index]
         trunk[old[0]] = part

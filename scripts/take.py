@@ -61,6 +61,8 @@ def channel(name):
         return "actor", head, "hand", (1,)
     if row := re.fullmatch(r"reach\.([LR])(|_xy|_rot|_pole|_mix)", tail):
         return "actor", head, "reach", REACH[row[2]]
+    if row := re.fullmatch(r"step\.([LR])(|_rot|_pole|_mix)", tail):
+        return "actor", head, "step", REACH[row[2]]
     if tail in PROP:
         return "prop", head, tail, PROP[tail]
     return None
@@ -117,6 +119,13 @@ def inspect(doc, stage, bank=None, shapes=()):
             need(key in have, f"stage.json: нет записи {title}.{key}. Запусти take.py init --update")
     for key, row in actors.items():
         need(row.get("cast"), f"stage.json: укажи actors.{key}.cast, актёра из cast.json")
+    for key, row in actors.items():
+        need(all(s in ("L", "R") for s in row.get("step", {})), "stage.json: стороны step это L и R")
+        for side, foot in row.get("step", {}).items():
+            on = foot.get("on", "world")
+            need(on == "world" or on in props, f"actors.{key}.step.{side}.on: world или предмет из props")
+            need(on == "world" or not any(v and v[0] for v in tracks.get(on+".parent", [])),
+                 f"{on}: опора для стоп не может лежать в руке")
     bones = {k: actor_bones((bank or {}).get(v["cast"], {})) for k, v in actors.items()}
     for name, rows in tracks.items():
         row = channel(name)
@@ -178,6 +187,8 @@ def draft(doc, project, old, scenery):
         row = role.get("cast") or (who if who in bank else next(iter(bank)) if len(bank) == 1 else "")
         stage["actors"].setdefault(who, dict(cast=row, scale=role.get("scale", 1), clip="Stand",
                                              reach={s: dict(tip=[0, 0, 0]) for s in "LR"}))
+        if any(f"{who}.step.{s}" in doc["tracks"] for s in "LR"):
+            stage["actors"][who].setdefault("step", {s: dict(on="world", tip=[0, 0, 0]) for s in "LR"})
         if f"{who}.hand.L" in doc["tracks"] or f"{who}.hand.R" in doc["tracks"]:
             stage["actors"][who].setdefault("hands", ["clip", "relaxed", "grip", "pinch", "point", "fist"])
     hands = [f"{who}.Hand.{s}" for who in stage["actors"] for s in "LR"]
@@ -261,7 +272,7 @@ def launch(project, tmp, job, frames=0, size=0):
     cmd += ["--", "--take-job", path.as_posix()]
     with (tmp/"console.log").open("wb") as stream, \
             gd._spawn([str(v) for v in cmd], cwd=project, env=gd.profile_env(tmp), stdout=stream,
-                      stderr=subprocess.STDOUT) as proc:
+                      stderr=subprocess.STDOUT, **gd.hidden()) as proc:
         done, moved, shown = 0, time.monotonic(), time.monotonic()
         try:
             while proc.poll() is None:
@@ -270,7 +281,7 @@ def launch(project, tmp, job, frames=0, size=0):
                 # A script error leaves the scene running without a job. Do not wait for the limit.
                 if re.search(rb"(?m)^SCRIPT ERROR:", (tmp/"console.log").read_bytes()):
                     time.sleep(.5)
-                    proc.kill()
+                    gd.stop(proc)
                     break
                 raw = Path(job["rgb"]) if frames else None
                 ready = raw.stat().st_size//size if raw and raw.exists() else 0
@@ -281,7 +292,7 @@ def launch(project, tmp, job, frames=0, size=0):
                     print(f"{done}/{frames}", file=sys.stderr, flush=True)
                 need(clock-moved < STALL + (0 if frames else .2*job["count"]), f"Godot не отвечает, готово кадров: {done}")
         except BaseException:
-            proc.kill()
+            gd.stop(proc)
             raise
     log = (tmp/"console.log").read_text("utf-8", errors="replace")
     log = re.sub(r"\x1b\[[0-9;]*m", "", log).replace("ERROR: Failed to read the root certificate store.", "")
@@ -304,7 +315,7 @@ def check(project, px=5., reach_mm=5., settle_mm=20., out=None):
     target = dict(doc, tracks={k: v for k, v in doc["tracks"].items() if k not in loose})
     anchors = shotmap.compare(target, data["projected"], px)
     reach = {k: dict(mm=round(v[0]*1000, 3), frame=int(v[1])) for k, v in data["misses"].items()}
-    problems = [f"{k}: рука не достаёт {v['mm']} мм, кадр {v['frame']}" for k, v in reach.items() if v["mm"] > reach_mm]
+    problems = [f"{k}: {'нога' if '.step.' in k else 'рука'} не достаёт {v['mm']} мм, кадр {v['frame']}" for k, v in reach.items() if v["mm"] > reach_mm]
     for key, runs in data["runs"].items():
         for run in runs:
             if run["settle_m"]*1000 > settle_mm:

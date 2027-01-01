@@ -260,7 +260,7 @@ class RigLevelTests(unittest.TestCase):
                 levels.record_names(dict(rig=broken))
 
     def test_hand_shapes(self):
-        for name in ("relaxed", "fist", "point", "pinch", "grip", "glass", "phone"):
+        for name in ("relaxed", "fist", "point", "pinch", "grip", "glass", "phone", "flip", "flip_open"):
             right, left = (levels.hand_shape(name, s) for s in (".R", ".L"))
             self.assertEqual({b[:-2] for b in right}, {b[:-2] for b in left})
             for bone, (x, y, z) in right.items():
@@ -270,6 +270,19 @@ class RigLevelTests(unittest.TestCase):
         self.assertGreater(thin, thick+15)
         with self.assertRaises(ValueError):
             levels.hand_shape("wave", ".R")
+
+    def test_flat_grasp_touches_without_sinking(self):
+        import rig_grasp
+        for name, box in (("phone", [70, 10, 146]), ("flip", [50, 22, 96]), ("flip_open", [50, 11, 96])):
+            item, report = rig_grasp.solve(box)
+            with self.subTest(shape=name):
+                for finger, row in report.items():
+                    self.assertLess(abs(row["pad_gap_mm"]), 2.5, finger)
+                    self.assertGreater(row["deepest_mm"], -3, finger)
+                for bone, angles in levels.hand_book()[name]["bones"].items():
+                    np.testing.assert_allclose(item["bones"][bone], angles, atol=1.5)
+        with self.assertRaises(ValueError):
+            rig_grasp.solve([120, 10, 146])
 
     def test_hand_asset_matches_the_schema(self):
         with np.load(levels.HAND) as data:

@@ -64,11 +64,50 @@ def _normals(p, f):
     return n/np.maximum(np.linalg.norm(n, axis=1, keepdims=True), 1e-12)
 
 
-def place(palm, sleeve, skeleton, side):
+def shaped(slim=0.):
+    """Запечённая кисть. slim 0..1 сужает пальцы к кончику и слегка вытягивает ногти, кончик большого короче.
+
+    Суставы, веса, порядок вершин и грани прежние, поэтому формы кисти подходят обоим вариантам.
+    """
     with np.load(ASSET) as data:
         p, f = data["p"].astype(float), data["faces"].astype(int)
         ids, w = data["bones"], data["weights"]
         tint, first = data["tint"].astype(float), int(data["nails"])
+        joints, flex = data["joints"], data["flex"]
+    if slim:
+        for i, line in enumerate(joints):
+            own = (np.where((ids >= 2+3*i) & (ids < 5+3*i), w, 0)).sum(1)
+            step = np.diff(line, axis=0)
+            size = np.linalg.norm(step, axis=1)
+            way = step/size[:, None]
+            along = np.stack([((p-a)*d).sum(1) for a, d in zip(line[:3], way)], 1)
+            k = np.where(along[:, 2] > 0, 2, np.where(along[:, 1] > 0, 1, 0))
+            row = np.arange(len(p))
+            at = along[row, k]
+            axis = line[k]+way[k]*at[:, None]
+            done = np.r_[0, np.cumsum(size)][k]+at
+            # Основание не трогаем: там палец переходит в ладонь.
+            if i == 0:          # концевая фаланга большого пальца
+                tip = np.maximum(along[:, 2], 0)*(own > .5)
+                p = p-way[2]*(tip*.12*slim)[:, None]
+                axis = axis-way[2]*(tip*.12*slim)[:, None]
+            narrow = np.interp(done/size.sum(), [.10, .45, .75, 1.], [0., .05, .10, .17])*slim
+            p = axis+(p-axis)*(1-narrow*_smooth(own, .3, .95))[:, None]
+            nail = np.zeros(len(p), bool)
+            nail[first:] = own[first:] > .5
+            t = ((p[nail]-line[2])*way[2]).sum(1)
+            grow = np.clip((t-t.min())/np.ptp(t), 0, 1)
+            dorsal = -np.cross(flex[i, 2], way[2])
+            p[nail] += (way[2]*(.0010*grow**1.5)[:, None]+dorsal*(.0005-.0008*grow**2)[:, None])*slim
+    return p, f, ids, w, tint, first
+
+
+def place(palm, sleeve, skeleton, side, slim=0., polish=None):
+    """polish: UV образца лака в атласе. Без него ногти берут цвет кожи."""
+    p, f, ids, w, tint, first = shaped(slim)
+    if polish is not None:
+        tone = tint[first:].max(1, keepdims=True)
+        tint[first:] = 1.5*(tone/tone.max())**1.5
     n = _normals(p, f)
     world = skeleton.world()
     wrist = world["Hand"+side]
@@ -93,6 +132,10 @@ def place(palm, sleeve, skeleton, side):
         rim = (sleeve["positions"][edge, 1:]-[cy, cz])/[ry, rz]
         near = np.argsort(((ray[:, None]-rim[None])**2).sum(2), axis=1)[:, :4]
         tone = sleeve["colors"][edge][near].max(1)  # крышка трубки темнее, берём кожу
+        # skin.gd делит цвет на энергию нормали. У рукава и кисти нормали разные: уравнять итог, а не цвет.
+        flat = np.column_stack((np.zeros(len(ray)), ray/[ry, rz]))
+        flat /= np.maximum(np.linalg.norm(flat, axis=1, keepdims=True), 1e-9)
+        tone = tone*((light(n)/light(flat))**1.25)[:, None]
         mix = _smooth(p[:, 0], CUT-.040, CUT-.006)[:, None]
         mix[first:] = 0
         colors = colors*(1-mix)+tone*mix
@@ -115,4 +158,6 @@ def place(palm, sleeve, skeleton, side):
         weights.append(row)
     colors = np.clip(colors, .03, 1.)
     uv = np.repeat(np.median(palm["uv"], axis=0)[None], len(p), axis=0)
+    if polish is not None:
+        uv[first:] = polish
     return dict(positions=p, uv=uv, colors=colors, weights=weights, faces=f, tag=("hand", side))

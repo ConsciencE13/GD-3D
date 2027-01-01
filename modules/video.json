@@ -1,5 +1,5 @@
 {
-  "version": "1.3.0",
+  "version": "1.4.0",
   "goal": "Покадровая постановка по видео, перенос PTS, контроль проекций, выпуск и сверка MP4",
   "requires": {},
   "owns": [
@@ -34,7 +34,10 @@
     "assets/reference/take_ik.gd",
     "assets/reference/take_text.gd",
     "tests/test_take_player.py",
-    "references/take_player.md"
+    "references/take_player.md",
+    "scripts/pose_fit.py",
+    "references/pose_fit.md",
+    "tests/test_pose_fit.py"
   ],
   "match": [
     "разбери.*(видео|ролик|mp4)",
@@ -58,6 +61,8 @@
     "ingest",
     "наплыв|склейк",
     "надпис|субтитр",
-    "сходств"
+    "сходств",
+    "поз[аеуы].*(точк|кадр)|pose_fit",
+    "с[её]рф|скейт|стоп[аы].*(скольз|доск)"
   ]
 }
