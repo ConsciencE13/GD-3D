@@ -70,7 +70,7 @@ python -B scripts/doctor.py video godot character
 ## 4. Цикл постановки
 1. **Измерение.** Нужен `opencv-python-headless`, для людей ещё `mediapipe`. Проверь наложение на кадры: трекер ошибается на пальцах, волосах и перекрытиях. [Трекинг](references/tracking.md)
    ```bash
-   python -B scripts/track.py camera "JOB/ledger" "SOURCE.mp4" "JOB/camera"   # ещё people; у points есть файл затравок
+   python -B scripts/track.py camera "JOB/ledger" "SOURCE.mp4" "JOB/camera"   # people требует --models DIR; у points файл затравок
    ```
 2. **Карта кадров.** Сведи измерения и ручные ключи в `staging.json`, запеки на исходные PTS. [Формат](references/reference_take.md)
    ```bash
@@ -87,8 +87,8 @@ python -B scripts/doctor.py video godot character
    ```bash
    python -B scripts/take.py render "PROJECT" "JOB/look01.rgb" --frames 0 12 40-52 --png "JOB/look01"
    ```
-   Проект без папки `reference/` (обычный `take.json`): `python -B scripts/gd.py stills "PROJECT" --at 0.4 2.1 --out "JOB/look01"`.
-6. **Сходство** черновика с исходником. Ширина чётная, меньше ширины ролика (для 720 подходит 360; ролик и так мал: убери `--width`). [Мера](references/likeness.md)
+   Только ролик без `reference/`: `python -B scripts/gd.py stills "PROJECT" --at 0.4 2.1 --out "JOB/look01"`.
+6. **Сходство** черновика с исходником. Ширина чётная, меньше ширины ролика (для 720 это 360). [Мера](references/likeness.md)
    ```bash
    python -B scripts/take.py render "PROJECT" "JOB/try.rgb" --width 360
    python -B scripts/reel_export.py encode "JOB/ledger" "JOB/try.rgb" "JOB/draft.mp4" --draft
@@ -111,7 +111,7 @@ python -B scripts/reel.py audit "SOURCE.mp4" "JOB/ledger" "DEST/take.mp4" "JOB/a
 
 | Проверка | Что подтверждает | Чего не подтверждает |
 |---|---|---|
-| `validate.py`, `gd.py check` | формат, время, расчёт поз | вид кадра |
+| `take.py check` (дубль); `validate.py`, `gd.py check` (`take.json`) | формат, время, расчёт поз | вид кадра |
 | `shotmap.py check` | точки модели попали в заданные цели | что цели верны |
 | `likeness.py` | где картинка дальше от исходника | что ролик выглядит так же |
 | `reel.py audit` (`timing_matched`) | кадры, PTS, склейки, длительность | картинку: она не сравнивается |
