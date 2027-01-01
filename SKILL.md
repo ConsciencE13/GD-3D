@@ -59,7 +59,7 @@ python -B scripts/doctor.py video godot character
 | словесное описание, фигуры studio не подходят | `python -B scripts/design.py PROJECT ID --native --brief "ОПИСАНИЕ"` | [персонаж](references/character.md) |
 | нужен Релей | `python -B scripts/relay.py PROJECT` | [студия](references/studio.md) |
 
-- Купальник `--outfit surf --fabric hibiscus`, макияж `--look natural|island`, коротконогий герой `--proportions longlegs`.
+- Купальник `--outfit surf --fabric hibiscus`, макияж `--look natural|island`, ноги длиннее обычных, как бывает в роликах: `--proportions longlegs`.
 - Героине ролика подбери чистые кадры лица и роста, скрытое достраивай и помечай как догадку.
 - Передай автору созданный `ID.html` (семь ползунков лица и пять тела). Его JSON применяй как есть: `python -B scripts/web_profile.py PROJECT ID --apply FILE.json`. Значения не «улучшай», контрольную сумму не переписывай. [Профиль](references/web_profile.md)
 - Образец качества новых лиц: нативная Кейт из `assets/pair/kate/`. Старый kate.glb и каталог образцом не служат.
