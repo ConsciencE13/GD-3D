@@ -57,6 +57,16 @@ class Modules(unittest.TestCase):
             doctor.diagnose(["environment"], offline=True)
             doctor.diagnose(["character","video","directing","memory"])
 
+    def test_doctor_names_optional_tracking_packages(self):
+        with patch.dict(sys.modules, {"cv2": None, "mediapipe": None}):
+            report = doctor.diagnose(["video"], offline=True)
+        for name in ("cv2", "mediapipe"):
+            self.assertIn("не установлен", report["optional"][name])
+        with patch.dict(sys.modules, {"cv2": type(sys)("cv2"), "mediapipe": type(sys)("mediapipe")}):
+            report = doctor.diagnose(["video"], offline=True)
+        self.assertEqual(report["optional"], {"cv2": "есть", "mediapipe": "есть"})
+        self.assertNotIn("optional", doctor.diagnose(["environment"], offline=True))
+
     def test_version_and_isolation(self):
         with tempfile.TemporaryDirectory() as d, patch.object(route, "MODULES", Path(d)):
             def put(name, **needs):
