@@ -226,7 +226,7 @@ class Ingest(unittest.TestCase):
         with Image.open(out / "frames/00000.jpg") as image:
             self.assertEqual(image.size, (96, 160))
         self.assertEqual((shot["still_frames"], shot["repeat_period"]), ([3, 8, 13, 18, 23], 5))
-        self.assertTrue(any("поворот" in w for w in doc["warnings"]))
+        self.assertTrue(any("поворот" in w and "shotmap.py bake" in w for w in doc["warnings"]))
         self.assertTrue(any("Переменная частота" in w for w in doc["warnings"]))
 
     def test_measurements(self):

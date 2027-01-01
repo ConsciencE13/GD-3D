@@ -392,7 +392,8 @@ def build(source, out, args, post):
     odd = [text for bad, text in ((meta["rotation"], "поворот"), (w % 2 or h % 2, "нечётный размер"),
                                   (sar != 1, "неквадратный пиксель")) if bad]
     if odd:
-        warnings.append("Сначала согласуй рабочую копию, reel_export.py encode этого не передаёт: " + ", ".join(odd))
+        warnings.append("Сначала согласуй рабочую копию: с такой shotmap.py bake и reel_export.py encode "
+                        "дубль не выпустят: " + ", ".join(odd))
     if audio.get("streams", 0) > 1:
         warnings.append("Несколько звуковых дорожек, разобрана первая")
     if audio.get("gaps"):
