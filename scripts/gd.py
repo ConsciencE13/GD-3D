@@ -334,6 +334,8 @@ def render_stage(args,p,s,count):
             need(rows.get("take")==args.take,"Godot did not open the selected take")
         from expression import stale
         notices=review(s,rows["frames"],times)+stale(p)
+        if (p/"reference/blocking.json").is_file():
+            notices.append("Это сцена из take.json, а не дубль по референсу. Дубль проверяет и снимает take.py check / render")
         if note in log:
             notices.append("Offline Godot job: Windows certificate store unavailable")
         result=dict(engine=version,gpu=rows["gpu"],frames=len(times),shots=len(s["shots"]),
