@@ -199,10 +199,12 @@ def main():
     args = parser.parse_args()
     if args.cmd == "bake":
         doc = bake(read(args.ledger / "timing.json"), read(args.plan))
+        args.dest.parent.mkdir(parents=True, exist_ok=True)
         write(args.dest, doc)
         print(len(doc["pts"]), "frames,", len(doc["tracks"]), "tracks")
         return 0
     report = compare(read(args.baked), read(args.measured), args.px)
+    args.dest.parent.mkdir(parents=True, exist_ok=True)
     write(args.dest, report)
     print(report["checked"], "measured,", len(report["missing"]), "missing,", len(report["outside"]), "outside")
     return 0 if report["within_tolerance"] else 2
