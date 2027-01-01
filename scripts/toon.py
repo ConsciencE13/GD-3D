@@ -8,6 +8,7 @@ import math
 from pathlib import Path
 import re
 import shutil
+import subprocess
 import sys
 import tempfile
 
@@ -219,7 +220,7 @@ def head_pack(r, clay, step):
 
 def build(project, key, style, own=None, step=.0062):
     """Собрать модель, зарегистрировать её и подключить слой. Дубль проекта не меняется."""
-    project = Path(project).resolve(strict=True)
+    project = Path(project).resolve()
     cast.valid_id(key)
     need((project/"film.gd").is_file() and (project/"cast.json").is_file(), "Нужен проект, созданный gd.py init")
     need(not project.is_relative_to(cast.HOME), "Проект должен лежать вне навыка")
@@ -377,8 +378,11 @@ def main(argv=None):
 
 
 if __name__ == "__main__":
-    sys.stdout.reconfigure(encoding="utf-8")
+    for stream in (sys.stdout, sys.stderr):
+        stream.reconfigure(encoding="utf-8", errors="backslashreplace")
     try:
         main()
+    except subprocess.TimeoutExpired as exc:
+        sys.exit(f"toon: Godot не ответил за {exc.timeout:.0f} с. Проверь, не занята ли машина, и повтори")
     except (ValueError, KeyError, TypeError, AttributeError, OSError) as exc:
         sys.exit(f"toon: {exc}")

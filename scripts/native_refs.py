@@ -8,6 +8,7 @@ from dataclasses import dataclass
 import json
 from pathlib import Path
 import shutil
+import subprocess
 import sys
 import numpy as np
 
@@ -172,5 +173,7 @@ if __name__ == "__main__":
         stream.reconfigure(encoding="utf-8", errors="backslashreplace")
     try:
         print(json.dumps(main(), ensure_ascii=False, allow_nan=False))
+    except subprocess.TimeoutExpired as error:
+        raise SystemExit(f"native_refs: Godot не ответил за {error.timeout:.0f} с. Проверь, не занята ли машина, и повтори") from None
     except (OSError, ValueError, KeyError, TypeError, OverflowError) as error:
         raise SystemExit(f"native_refs: {error}") from None

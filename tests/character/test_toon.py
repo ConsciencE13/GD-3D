@@ -6,6 +6,10 @@ import cast, gd, rig, toon, toon_mesh as m
 
 
 class Toon(unittest.TestCase):
+    def test_missing_project_is_explained(self):
+        with tempfile.TemporaryDirectory() as d, self.assertRaisesRegex(ValueError, "проект"):
+            toon.build(Path(d)/"нет", "em", "clay")
+
     def test_surface_is_closed_and_outward(self):
         p,n,f = m.surface(lambda q: m.ellipsoid(q,(0,0,0),np.array([.1,.1,.1])),(-.15,)*3,(.15,)*3,.012)
         edges = np.sort(f[:,[0,1,1,2,2,0]].reshape(-1,2),axis=1)
