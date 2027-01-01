@@ -267,6 +267,8 @@ def run(args):
 
 
 if __name__=="__main__":
+    for stream in (sys.stdout, sys.stderr):
+        stream.reconfigure(encoding="utf-8", errors="backslashreplace")
     p=argparse.ArgumentParser(description=__doc__)
     p.add_argument("source",type=Path)
     p.add_argument("out",type=Path)

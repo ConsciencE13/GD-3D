@@ -430,6 +430,8 @@ def main():
 
 
 if __name__ == "__main__":
+    for stream in (sys.stdout, sys.stderr):
+        stream.reconfigure(encoding="utf-8", errors="backslashreplace")
     try:
         result, code = main()
         print(json.dumps(result, ensure_ascii=False, allow_nan=False))

@@ -107,6 +107,8 @@ def bake(step, triangles, cuff):
 
 
 if __name__ == "__main__":
+    for stream in (sys.stdout, sys.stderr):
+        stream.reconfigure(encoding="utf-8", errors="backslashreplace")
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--out", type=Path, required=True)
     parser.add_argument("--step", type=float, default=1.3, help="шаг SDF, мм")

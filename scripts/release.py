@@ -135,6 +135,8 @@ def plugin(out):
             archive.extractall(out/"skills")
     for folder in subs:
         shutil.copytree(folder, out/"skills"/folder.name)
+    if (ROOT/"agents").is_dir():
+        shutil.copytree(ROOT/"agents", out/"agents")
     version = ((ROOT/"VERSION").read_text("utf-8").strip()+".0.0").split(".")[:3]
     (out/".claude-plugin").mkdir()
     (out/".claude-plugin/plugin.json").write_text(json.dumps(dict(name=name, version=".".join(version), description=about),
@@ -199,6 +201,8 @@ def release(since=None):
 
 
 if __name__ == "__main__":
+    for stream in (sys.stdout, sys.stderr):
+        stream.reconfigure(encoding="utf-8", errors="backslashreplace")
     parser = argparse.ArgumentParser(description=__doc__)
     job = parser.add_mutually_exclusive_group()
     job.add_argument("--since", help="Git baseline, e.g. HEAD for uncommitted edits")

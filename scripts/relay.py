@@ -4,6 +4,7 @@ from __future__ import annotations
 import argparse
 import json
 from pathlib import Path
+import sys
 
 import numpy as np
 
@@ -63,6 +64,8 @@ def create(project, alias="relay"):
 
 
 if __name__=="__main__":
+    for stream in (sys.stdout, sys.stderr):
+        stream.reconfigure(encoding="utf-8", errors="backslashreplace")
     cli=argparse.ArgumentParser(description=__doc__)
     cli.add_argument("project",type=Path)
     cli.add_argument("--id",default="relay")
