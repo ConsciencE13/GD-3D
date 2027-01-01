@@ -18,7 +18,9 @@
     "CONTEXT.md",
     "PLAN.md",
     "subskills/*/SKILL.md",
-    "subskills/*/references/*"
+    "subskills/*/references/*",
+    "references/tasks.md",
+    "CHANGELOG.md"
   ],
   "match": []
 }

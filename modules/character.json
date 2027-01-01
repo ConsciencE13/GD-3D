@@ -71,7 +71,8 @@
     "scripts/toon.py",
     "scripts/toon_body.py",
     "scripts/toon_mesh.py",
-    "tests/character/test_toon.py"
+    "tests/character/test_toon.py",
+    "references/native_dev.md"
   ],
   "match": [
     "персонаж",

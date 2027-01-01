@@ -23,7 +23,7 @@ OMIT = ("assets/cast/mira.glb", "assets/cast/beach_girl.glb", "assets/cast/patro
         "assets/cast/vibeman.glb", "examples/body.png", "examples/head.png", "examples/duty.png")
 PAYLOAD = "payload.tar.xz"
 FOLDERS = ("agents", "assets", "examples", "modules", "recipes", "references", "schemas", "scripts", "subskills", "tests")
-PAGES = ("SKILL.md", "README.md", "CONTEXT.md", "PLAN.md", "HANDOFF.md", "AGENTS.md", "CLAUDE.md", "VERSION", "requirements.txt")
+PAGES = ("SKILL.md", "README.md", "CONTEXT.md", "PLAN.md", "CHANGELOG.md", "HANDOFF.md", "AGENTS.md", "CLAUDE.md", "VERSION", "requirements.txt")
 
 
 def owner(path, modules):
