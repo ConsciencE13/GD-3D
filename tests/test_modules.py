@@ -18,7 +18,7 @@ import doctor
 
 # Не падают, но русский текст отказа пока уходит кодами \uXXXX. Файлы соседних потоков 0.6:
 # после их правок строку можно убрать.
-CP1252_WAITING = {"action.py", "design.py", "expression.py", "pose_fit.py", "rig_grasp.py", "route.py",
+CP1252_WAITING = {"design.py", "expression.py", "rig_grasp.py", "route.py",
                   "toon.py", "web_profile.py"}
 
 
