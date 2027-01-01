@@ -187,6 +187,7 @@ def create(project, alias, spec, *, references=None, rig_level="core"):
         if (source/"refs.json").is_file():
             entry["refs_sha256"]=cast.sha(source/"refs.json")
         cast.write(root/"cast.json",{alias:entry})
+        gd.stamp(root, created=cast.VERSION)
         cast.verify(root,{},take["actors"])
         if meta.get("parts"):
             report["wardrobe"]=invoke(root,tmp,"split.gd",alias)

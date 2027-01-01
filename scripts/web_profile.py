@@ -90,12 +90,37 @@ def apply_json(project,actor,source):
         tmp=Path(folder)
         copy=tmp/"verified.json"
         copy.write_text(json.dumps(doc),encoding="utf8")
+        current=project/"cast"/actor/"profile.tres"
+        before=current.read_bytes() if current.is_file() else None
+        previous=backup(project,actor,before)
         result=call_godot(project,actor,"import_profile.gd",copy,"IMPORT_OK ",tmp)
         need(values==result,"Saved values differ from the HTML profile")
-    return dict(actor=actor,verified=True,values=result)
+    if previous and current.read_bytes()==before:
+        previous.unlink()
+        previous=None
+    return dict(actor=actor,verified=True,values=result,previous=previous and str(previous))
+
+
+def backup(project,actor,data):
+    """Прошлые ползунки перед заменой. Вернуть: скопировать файл обратно в cast/ID/profile.tres."""
+    if data is None:
+        return None
+    folder=project/"profile_backups"
+    folder.mkdir(exist_ok=True)
+    number=1
+    while True:
+        path=folder/f"{actor}-{number:03}.tres"
+        try:
+            with path.open("xb") as out:
+                out.write(data)
+            return path
+        except FileExistsError:
+            number+=1
 
 
 if __name__=="__main__":
+    for stream in (sys.stdout, sys.stderr):
+        stream.reconfigure(encoding="utf-8", errors="backslashreplace")
     parser=argparse.ArgumentParser(description=__doc__)
     parser.add_argument("project",type=Path)
     parser.add_argument("actor")
