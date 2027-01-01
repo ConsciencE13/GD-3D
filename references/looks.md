@@ -1,7 +1,7 @@
 # Стили, субтитры, слои, толпа, лампы
 Один слой `assets/looks` для сцен на `film.gd`. Без полей ниже картинка прежняя.
 
-Дубль по референсу (`take.py`, `reference/`) стиль сам не подключает: из `look` он берёт только `skin`, `msaa`, `grade`, `dither`, `pixel`. Если задано больше, `looks.py install`, `take.py init`, `check` и `render` вернут это в `warnings`.
+Дубль по референсу (`take.py`, `reference/`) стиль сам не подключает: из `look` он берёт только `skin`, `msaa`, `grade`, `dither`, `pixel`. Если задано больше, `looks.py install`, `take.py init`, `check` и `render` вернут это в `warnings`. Готового `hook` для дубля в навыке нет и этот путь не проверялся: либо напиши свой (`func sample(player, i)`, площадка это `player.backdrop`, подключение ниже) и открой кадры, либо скажи автору, что стиля в ролике не будет.
 
 ```
 python scripts/looks.py list
