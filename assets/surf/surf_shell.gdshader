@@ -14,12 +14,16 @@ uniform vec2 ends = vec2(.12, .12);	// мягкость у u=0 и u=1
 uniform float torn = .22;        // рваность края
 uniform float along = 0.0;
 uniform float lift = .02;        // сдвиг к камере, м: картинка та же, слой выше воды
+uniform float silk = 0.0;        // 0 хлопья и сетка, 1 длинные гладкие струи
 uniform float salt = 0.0;
+uniform float rim = 1.3;         // высота гребня волны: выше неё не вода, а взвесь в воздухе
 uniform vec3 deep = vec3(.060, .300, .300);
 uniform vec3 light = vec3(.290, .570, .530);
 uniform sampler2D lace : filter_linear_mipmap_anisotropic, repeat_enable;
 uniform sampler2D feather : filter_linear_mipmap_anisotropic, repeat_enable;
 uniform sampler2D cloud : filter_linear_mipmap_anisotropic, repeat_enable;
+
+varying float tall;
 
 vec3 row(int r, float u) {
 	float k = clamp(u*4., 0., 3.999);
@@ -36,6 +40,7 @@ void vertex() {
 	// Три ряда через параболу, проходящую по всем трём.
 	vec3 p = a*(1.-v)*(1.-2.*v)+m*4.*v*(1.-v)+b*v*(2.*v-1.);
 	p += normalize(CAMERA_POSITION_WORLD-p)*lift;
+	tall = p.y;
 	VERTEX = (inverse(MODEL_MATRIX)*vec4(p, 1.)).xyz;
 }
 
@@ -51,37 +56,44 @@ float fluff(vec2 g, float blur, out float fine) {
 	float k1 = texture(lace, g*vec2(.95, .62)+wob*.22+salt, blur).r-.69;
 	float k2 = texture(lace, g*vec2(2.9, 2.0)+wob*.30, blur).r-.69;
 	fine = texture(lace, g*vec2(7.3, 5.3)+.3, blur).r-.69;
-	return (s1*2.6+s2*2.4+k1*1.5+k2*2.2+fine*1.6)/.66;
+	float s3 = texture(feather, vec2(g.x*4.6+wob*.5, g.y*.36)+salt*.6, blur).r-.54;
+	return mix(s1*2.6+s2*2.4+k1*1.5+k2*2.2+fine*1.6, s1*3.0+s2*1.4+s3*3.6+k2*1.0+fine*.8, silk)/.66;
 }
 
 void fragment() {
 	float u = UV.x, v = UV.y;
-	vec2 p = vec2(u, v)*span-speed*clock_s;
+	vec2 p = vec2(u, v)*span-speed*.62*clock_s;
 	vec2 g = along > .5 ? p.yx : p;
 	float fine, other;
-	float h = fluff(g, 0., fine);
-	float soft = fluff(g+.004, 2.6, other);
-	float slope = soft-fluff(g+(along > .5 ? vec2(.035, -.02) : vec2(-.02, .035)), 1.6, other);
+	// Смаз: мелкий рисунок за кадр проходит больше своего размера, без смягчения он мигает.
+	float h = fluff(g, 1.35, fine);
+	float soft = fluff(g+.004, 3.1, other);
+	float slope = soft-fluff(g+(along > .5 ? vec2(.035, -.02) : vec2(-.02, .035)), 2.3, other);
 	float ragged = texture(cloud, p*vec2(1.7, .9)+salt).r*.55+texture(lace, p*vec2(2.3, 1.1)+salt).r*.45-.56;
 	float tip = v+ragged*torn*3.2*smoothstep(.15, .9, v);
-	float top_ = v-max(ragged, -.05)*.10;
+	float top_ = v-max(ragged, -.05)*.20;
 	float side = smoothstep(0., ends.x, u+ragged*ends.x*1.4)*smoothstep(0., ends.y, 1.-u+ragged*ends.y*1.4);
 	float c = three(cover, clamp(tip, 0., 1.))*power;
 	// Плотность спадает за рваным краем: сначала сетка, потом отдельные капли.
-	c *= mix(1., .0, smoothstep(.82, 1.12, tip));
+	c *= mix(1., .0, smoothstep(.70, .98, tip));
 	c *= side*smoothstep(-.01, .05, top_);
-	float foam = smoothstep(1.45-4.4*c, 3.05-4.4*c, h*.8+soft*.2+.25+fine*1.5);
+	float foam = smoothstep(1.25-4.4*c, 3.25-4.4*c, h*.62+soft*.38+.25+fine*.9);
 	// Вокруг нитей мягкая пелена, в плотной пене просветов нет: её рисуют свет и тень.
 	foam = max(foam, .72*smoothstep(1.3-4.4*c, 3.9-4.4*c, soft));
 	foam = mix(foam, 1., smoothstep(.62, .95, c)*.80);
 	foam *= smoothstep(0., .10, c);
-	float lit = clamp(.56+.17*slope+.10*soft+.07*h+.45*fine, 0., 1.);
-	vec3 white = mix(vec3(.56, .56, .535), vec3(.965, .880, .825), lit)*three(tone, v);
-	float wet = body*side*smoothstep(0., .05, top_)*(1.-smoothstep(.55, .98, tip))*min(power*1.5, 1.);
+	// За краем полотна отдельные капли: тёмные середины ячеек дают точки.
+	float spot = smoothstep(.44, .33, texture(lace, g*vec2(3.1, 2.3)+salt).r)*smoothstep(.36, .56, texture(cloud, p*vec2(.9, .7)+salt*2.).r);
+	spot += .8*smoothstep(.40, .30, texture(lace, g*vec2(6.7, 5.1)+salt*.3).r);
+	foam = max(foam, min(spot, 1.)*smoothstep(.55, .80, tip)*(1.-smoothstep(.90, 1.20, tip))*side*min(power*1.5, 1.)*smoothstep(.08, .4, cover.z));
+	float lit = clamp(.50+.20*slope+.13*soft+.06*h+.35*fine, 0., 1.);
+	vec3 white = mix(vec3(.62, .59, .555), vec3(.940, .860, .805), lit)*three(tone, v);
+	float sky = smoothstep(rim-.03, rim+.10, tall);
+	float wet = (1.-sky)*body*side*smoothstep(0., .05, top_)*(1.-smoothstep(.55, .98, tip))*min(power*1.5, 1.);
 	vec3 water = mix(light, deep, smoothstep(.0, .75, v))*(.92+.30*(texture(cloud, g*vec2(1.3, .25)+salt).r-.45)+.035*h);
 	// Между струями вода светлее: в ней взвесь пузырьков.
-	float milk = smoothstep(.10, .6, c)*.46*side;
-	water = mix(water, vec3(.47, .60, .57), milk);
+	float milk = smoothstep(.10, .6, c)*.62*side;
+	water = mix(water, mix(vec3(.47, .60, .57), vec3(.80, .735, .675), sky), mix(milk, 1., sky));
 	wet = max(wet, milk*.8*(1.-smoothstep(.8, 1.05, tip)));
 	float a = foam+(1.-foam)*wet;
 	ALBEDO = mix(water*wet, white, foam)/max(mix(wet, 1., foam), 1e-3);

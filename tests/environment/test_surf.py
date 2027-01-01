@@ -66,7 +66,11 @@ class Keys(unittest.TestCase):
             self.assertTrue(spec["kind"] == "sheet" or spec["count"] > 0)
             for name, n in (("a", 3), ("b", 3), ("va", 3), ("vb", 3), ("power", 1)):
                 self.rows(f"{spec['id']}.{name}", spec[name], n)
-        names = [s["id"] for s in data["foam"]]+[s["id"] for s in data["spray"]]
+        for spec in data["shell"]:
+            self.assertIn(spec.get("on", "world"), ("world", "board"))
+            for name, n in (("net", 45), ("cover", 3), ("power", 1)):
+                self.rows(f"{spec['id']}.{name}", spec[name], n)
+        names = [s["id"] for s in data["shell"]]+[s["id"] for s in data["foam"]]+[s["id"] for s in data["spray"]]
         self.assertEqual(len(names), len(set(names)))
 
     def rows(self, name, value, n):
@@ -83,6 +87,14 @@ class Keys(unittest.TestCase):
         for f in range(FRAMES):
             live = [s["id"] for s in keys()["foam"] if active(s, f)]
             self.assertLessEqual(len(live), limit, f)
+
+    def test_water_keeps_out_of_depth(self):
+        """Иначе полотна пены ныряют под волну и в них появляются дыры."""
+        water = (HOME/"surf_water.gdshader").read_text("utf-8")
+        self.assertIn("depth_draw_never", water)
+        self.assertRegex(water, r"ALPHA\s*=\s*1")
+        self.assertRegex((HOME/"surf.gd").read_text("utf-8"), r"water\.render_priority = -100")
+        self.assertLess(len(keys()["shell"]), 40)      # у полотен порядок -40..-1
 
     def test_board_spray_follows_the_board(self):
         held = [s for s in keys()["spray"] if s.get("on") == "board"]
@@ -128,6 +140,19 @@ class Picture(unittest.TestCase):
             self.assertTrue(g > r+25 and b > r+25, (r, g, b))
             r, g, b = pixels(run[0])[2:14, 100:170].mean((0, 1))
             self.assertTrue(r > b+30, (r, g, b))
+
+    def test_shells_lie_over_the_water(self):
+        import numpy as np
+        with tempfile.TemporaryDirectory() as tmp:
+            path = project(Path(tmp).resolve()/"scene")
+            full = self.shoot(path, "full", [30, 44])
+            doc = json.loads((path/"take.json").read_text("utf-8"))
+            doc["surf"] = {"shell": []}
+            (path/"take.json").write_text(json.dumps(doc), "utf-8")
+            bare = self.shoot(path, "bare", [30, 44])
+            for f in full:
+                gap = np.asarray(full[f]).astype(int)-np.asarray(bare[f]).astype(int)
+                self.assertGreater((gap.max(2) > 25).mean(), .08, f)
 
     def test_spray_moves_with_the_board(self):
         import numpy as np

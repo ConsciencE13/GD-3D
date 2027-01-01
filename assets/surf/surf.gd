@@ -118,6 +118,8 @@ func sample(t: float) -> void:
 	b.resize(MARKS)
 	water.set_shader_parameter("mark_a", a)
 	water.set_shader_parameter("mark_b", b)
+	var line: Array = key(keys.crest, f)
+	var top: float = line.max()
 	for row in shells:
 		var spec: Dictionary = row[0]
 		var power: float = key(spec.power, f)[0]
@@ -131,6 +133,7 @@ func sample(t: float) -> void:
 			net.append(here * p if i < 5 and spec.get("on", "world") == "board" else p)
 		row[2].set_shader_parameter("net", net)
 		row[2].set_shader_parameter("power", power)
+		row[2].set_shader_parameter("rim", top)
 		row[2].set_shader_parameter("cover", _v(key(spec.cover, f)))
 	for row in sprays:
 		var spec: Dictionary = row[0]
@@ -338,7 +341,7 @@ func _water() -> void:
 ## Полотно пены, натянутое на сетку из трёх рядов по пять точек.
 func _shell(spec: Dictionary) -> void:
 	var m := _material(SHELL)
-	for name in ["body", "torn", "lift", "salt"]:
+	for name in ["body", "torn", "lift", "salt", "silk"]:
 		if spec.has(name):
 			m.set_shader_parameter(name, float(spec[name]))
 	for name in ["span", "speed", "ends"]:
@@ -493,7 +496,7 @@ func _beach() -> void:
 	for i in int(beach.bushes):
 		var deep := rng.randf()
 		var x := rng.randf_range(-27, 27)
-		var patch := .5 + .5 * sin(x * .62 + 1.0) * sin(x * .27 + .4)
+		var patch := .5 + .5 * sin(x * .62 + 1.0) * sin(x * .27 + 4.4)
 		var tall := (.35 + .75 * patch + rng.randf() * .45) * lerpf(.6, 1.5, deep)
 		_bush(st, Vector3(x, y + .42 + deep * .35, z + 1.2 - deep * 4.5), Vector3(.55 + rng.randf() * .7, tall, .7), lerpf(.06, .36, deep), 120, .62)
 	for row in beach.palms:

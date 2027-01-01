@@ -144,7 +144,7 @@ void fragment() {
 	// Крупные косые отблески неба на спокойной воде, сильнее к солнцу справа.
 	vec2 slant = vec2(m.x*.50+m.y*.16, m.y*1.25-m.x*.42);
 	float shine = texture(cloud, slant*vec2(.30, .66)+.15).r*.62+texture(cloud, slant*vec2(.85, 2.1)+.6).r*.38;
-	c = mix(c, vec3(.47, .45, .39), smoothstep(.50, .74, shine)*flat_*mix(.16, .62, smoothstep(-.3, .9, w.x))*(1.-away_near));
+	c = mix(c, vec3(.47, .45, .39), smoothstep(.50, .74, shine)*flat_*mix(.20, .85, smoothstep(-.2, 1., w.x))*(1.-away_near));
 	float fr = pow(1.-max(dot(nn, eye), 0.), 4.);
 	c = mix(c, vec3(.60, .62, .58), clamp(fr*.55, 0., .5));
 	c = mix(c, vec3(.60, .585, .50)*(.9+.3*soft), smoothstep(2.05, 2.6, q.y/1.15)*.35);
