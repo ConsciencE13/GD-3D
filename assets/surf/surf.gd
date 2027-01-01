@@ -4,6 +4,7 @@ extends Node3D
 ## Формат ключей: references/surf.md.
 const WATER = preload("res://surf_water.gdshader")
 const SPRAY = preload("res://surf_spray.gdshader")
+const SHELL = preload("res://surf_shell.gdshader")
 const SKY = preload("res://surf_sky.gdshader")
 const LAND = preload("res://surf_land.gdshader")
 const MARKS := 16
@@ -15,6 +16,7 @@ var board: MeshInstance3D
 var water: ShaderMaterial
 var shared: Array[ShaderMaterial] = []
 var sprays := []
+var shells := []
 var shore := Node3D.new()
 var twin: SubViewport
 var twin_camera: Camera3D
@@ -43,6 +45,8 @@ func mount(take: Dictionary = {}) -> void:
 	_board()
 	for spec: Dictionary in keys.get("spray", []):
 		_spray(spec)
+	for spec: Dictionary in keys.get("shell", []):
+		_shell(spec)
 	_twin()
 
 
@@ -114,6 +118,23 @@ func sample(t: float) -> void:
 	b.resize(MARKS)
 	water.set_shader_parameter("mark_a", a)
 	water.set_shader_parameter("mark_b", b)
+	var line: Array = key(keys.crest, f)
+	var top: float = line.max()
+	for row in shells:
+		var spec: Dictionary = row[0]
+		var power: float = key(spec.power, f)[0]
+		row[1].visible = power > .01
+		if power <= .01:
+			continue
+		var net := PackedVector3Array()
+		var flat: Array = key(spec.net, f)
+		for i in 15:
+			var p := Vector3(flat[i * 3], flat[i * 3 + 1], flat[i * 3 + 2])
+			net.append(here * p if i < 5 and spec.get("on", "world") == "board" else p)
+		row[2].set_shader_parameter("net", net)
+		row[2].set_shader_parameter("power", power)
+		row[2].set_shader_parameter("rim", top)
+		row[2].set_shader_parameter("cover", _v(key(spec.cover, f)))
 	for row in sprays:
 		var spec: Dictionary = row[0]
 		var power: float = key(spec.power, f)[0]
@@ -297,7 +318,8 @@ func _water() -> void:
 			var x := 2.0 * i / cols - 1.0
 			points.append(Vector3(x * 3, 0, -s))
 			uv.append(Vector2(x, s))
-	for r in at.size() - 1:
+	# Вода не пишет глубину, чтобы полотна пены не ныряли под неё: дальние ряды идут первыми.
+	for r in range(at.size() - 2, -1, -1):
 		for i in cols:
 			var k := r * (cols + 1) + i
 			index.append_array([k, k + cols + 1, k + 1, k + 1, k + cols + 1, k + cols + 2])
@@ -309,10 +331,33 @@ func _water() -> void:
 	var mesh := ArrayMesh.new()
 	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, data)
 	water = _material(WATER)
+	water.render_priority = -100
 	water.set_shader_parameter("ripple", ripple)
 	water.set_shader_parameter("fit", Vector3(2.4, 1.7, float(keys.get("fit", 1))))
 	water.set_shader_parameter("knot_step", float(keys.get("knot_step", .75)))
 	_put(mesh, water).name = "Water"
+
+
+## Полотно пены, натянутое на сетку из трёх рядов по пять точек.
+func _shell(spec: Dictionary) -> void:
+	var m := _material(SHELL)
+	for name in ["body", "torn", "lift", "salt", "silk"]:
+		if spec.has(name):
+			m.set_shader_parameter(name, float(spec[name]))
+	for name in ["span", "speed", "ends"]:
+		if spec.has(name):
+			m.set_shader_parameter(name, Vector2(spec[name][0], spec[name][1]))
+	m.set_shader_parameter("tone", _v(spec.get("tone", [1, 1, 1])))
+	m.set_shader_parameter("along", 1.0 if spec.get("along", false) else 0.0)
+	m.render_priority = mini(-40 + shells.size(), -1)
+	var grid := PlaneMesh.new()
+	grid.size = Vector2.ONE
+	grid.subdivide_width = 47
+	grid.subdivide_depth = 23
+	var node := _put(grid, m)
+	node.name = "Shell_" + str(spec.id)
+	node.custom_aabb = AABB(Vector3(-30, -10, -40), Vector3(60, 30, 60))
+	shells.append([spec, node, m])
 
 
 func _spray(spec: Dictionary) -> void:
@@ -402,7 +447,7 @@ func _mountains() -> void:
 				var rib2 := rough.get_noise_2d(lean * .085 + 9.0, d * .9) * .5 + .5
 				var body := top * pow(1 - d, .95)
 				var cut := sin(PI * clampf(d * 1.05 + .03, 0, 1))
-				line.append(Vector3(x, body - cut * top * (.30 * (1 - rib) + .07 * (1 - rib2)), spec.z + d * float(spec.deep) + cut * 16.0 * rib + cut * 5.0 * rib2))
+				line.append(Vector3(x, body - cut * top * (.24 * (1 - rib) + .05 * (1 - rib2)), spec.z + d * float(spec.deep) + cut * 13.0 * rib + cut * 2.5 * rib2))
 			grid.append(line)
 		var st := SurfaceTool.new()
 		st.begin(Mesh.PRIMITIVE_TRIANGLES)
@@ -413,7 +458,7 @@ func _mountains() -> void:
 				var dx: Vector3 = grid[r][mini(i + 1, cols)] - grid[r][maxi(i - 1, 0)]
 				var dy: Vector3 = grid[maxi(r - 1, 0)][i] - grid[mini(r + 1, rows)][i]
 				var n := dx.cross(dy).normalized()
-				var lit := smoothstep(.10, .85, _sun_on(n))
+				var lit := smoothstep(-.05, 1.0, _sun_on(n))
 				var low := 1.0 - clampf(grid[r][i].y / float(spec.tall), 0, 1)
 				_paint(st, grid[r][i], shade.lerp(sunny, lit), 0, lerpf(spec.fog[0], spec.fog[1], pow(low, 1.3)))
 		for r in rows:
@@ -442,25 +487,32 @@ func _beach() -> void:
 				q.append([Vector3(x, y + bands[c[1]][1] + .10 * sin(x * .31) + .05 * sin(x * .83), bands[c[1]][0]), bands[c[1]][2]])
 			for k in [0, 1, 2, 1, 3, 2]:
 				_paint(st, q[k][0], q[k][1], 0, .10)
+	# Дальний лес в дымке, перед ним низкие кусты разной высоты с просветами.
+	for i in int(beach.get("forest", 0)):
+		var deep := rng.randf()
+		var x := rng.randf_range(-29, 29)
+		var tall := 1.5 + 1.1 * sin(x * .9 + 2.0 * deep) * sin(x * .37 + 1.0) + rng.randf() * 1.3
+		_bush(st, Vector3(x, y + .5, z - 5.0 - deep * 7.0), Vector3(.9 + rng.randf() * .8, tall, .8), lerpf(.42, .66, deep), 70, 1.1)
 	for i in int(beach.bushes):
 		var deep := rng.randf()
 		var x := rng.randf_range(-27, 27)
-		var tall := (.75 + .55 * sin(x * .5 + 1.0) * sin(x * .23) + rng.randf() * .8) * lerpf(.75, 1.7, deep)
-		_bush(st, Vector3(x, y + .45 + deep * .55, z + 1.5 - deep * 5.0), Vector3(1.1 + rng.randf(), tall, .8), lerpf(.10, .42, deep))
+		var patch := .5 + .5 * sin(x * .62 + 1.0) * sin(x * .27 + 4.4)
+		var tall := (.35 + .75 * patch + rng.randf() * .45) * lerpf(.6, 1.5, deep)
+		_bush(st, Vector3(x, y + .42 + deep * .35, z + 1.2 - deep * 4.5), Vector3(.55 + rng.randf() * .7, tall, .7), lerpf(.06, .36, deep), 120, .62)
 	for row in beach.palms:
-		_palm(st, Vector3(row[0], y + .5, z - 1.0 - row[3]), row[1], row[2], clampf(.12 + row[3] * .075, 0, .8))
+		_palm(st, Vector3(row[0], y + .5, z - 1.0 - row[3]), row[1], row[2], clampf(.02 + row[3] * .062, 0, .8))
 	_put(st.commit(), _material(LAND), shore)
 
 
 ## Куст из листьев: светлые верхушки справа, тёмная середина.
-func _bush(st: SurfaceTool, p: Vector3, size: Vector3, fog: float) -> void:
+func _bush(st: SurfaceTool, p: Vector3, size: Vector3, fog: float, leaves := 95, leaf := 1.0) -> void:
 	var warm := rng.randf()
-	for i in 95:
+	for i in leaves:
 		var d := Vector3(rng.randfn(), absf(rng.randfn()), rng.randfn()).normalized() * pow(rng.randf(), .4)
 		var at := p + d * size
 		var tone := clampf(.10 + .50 * d.y + .30 * d.x + rng.randf_range(-.18, .18), 0, 1)
-		var c := Color(.09, .12, .05).lerp(Color(.56, .49, .18).lerp(Color(.33, .38, .13), warm), pow(tone, 1.4))
-		var side := Vector3(rng.randf_range(-1, 1), rng.randf_range(-.4, .9), 0).normalized() * rng.randf_range(.16, .36)
+		var c := Color(.13, .15, .06).lerp(Color(.66, .57, .22).lerp(Color(.40, .45, .15), warm), pow(tone, 1.2))
+		var side := Vector3(rng.randf_range(-1, 1), rng.randf_range(-.4, .9), 0).normalized() * rng.randf_range(.16, .36) * leaf
 		var wide := Vector3(-side.y, side.x, 0) * .42
 		_paint(st, at - side - wide, c * .85, .1, fog)
 		_paint(st, at - side + wide, c, .1, fog)
@@ -474,32 +526,32 @@ func _palm(st: SurfaceTool, foot: Vector3, tall: float, lean: float, fog: float)
 	for r in rings + 1:
 		var u := float(r) / rings
 		var at := foot + Vector3(lean * u * u, tall * u, 0)
-		var w := lerpf(.15, .075, u) * (1.0 + .10 * (r % 2))
+		var w := lerpf(.11, .055, u) * (1.0 + .10 * (r % 2))
 		var row := [at - Vector3(w, 0, 0), at + Vector3(w * .2, 0, w), at + Vector3(w, 0, 0)]
 		if r > 0:
 			for k in 2:
-				var c := Color(.26, .20, .13) if k == 0 else Color(.50, .37, .22)
+				var c := Color(.20, .16, .10) if k == 0 else Color(.38, .29, .17)
 				for v in [last[k], last[k + 1], row[k], last[k + 1], row[k + 1], row[k]]:
 					_paint(st, v, c, .25 * u, fog)
 		last = row
 		tip = at
-	var fronds := 22
+	var fronds := 24
 	var turn := rng.randf() * TAU
 	for i in fronds:
 		var a := turn + TAU * i / fronds + rng.randf_range(-.15, .15)
-		var rise := rng.randf_range(-.35, 1.25)
-		var far := rng.randf_range(1.65, 2.35) * (.72 + tall * .055)
+		var rise := rng.randf_range(-.45, 1.35)
+		var far := rng.randf_range(1.55, 2.15) * (.66 + tall * .062)
 		var out := Vector3(cos(a), 0, sin(a))
 		var side := Vector3(-sin(a), 0, cos(a))
 		var n := 15
 		var prev := tip
 		for j in range(1, n + 1):
 			var u := float(j) / n
-			var at := tip + out * far * (u - .12 * u * u) * cos(rise * .55) + Vector3.UP * far * (rise * u * .95 - (.62 + .30 * rise) * u * u)
+			var at := tip + out * far * (u - .12 * u * u) * cos(rise * .55) + Vector3.UP * far * (rise * u * .95 - (.44 + .34 * rise) * u * u)
 			var along := (at - prev).normalized()
-			var leaf := far * .34 * sin(PI * pow(u * .93 + .04, .75)) + .03
+			var leaf := far * .25 * sin(PI * pow(u * .93 + .04, .75)) + .03
 			var facing := clampf(.42 + .33 * out.x + .35 * (1 - u) * rise + rng.randf_range(-.12, .12), 0, 1)
-			var c := Color(.09, .12, .05).lerp(Color(.50, .46, .18), facing * facing * .4 + facing * .6)
+			var c := Color(.09, .12, .05).lerp(Color(.55, .49, .20), facing * facing * .4 + facing * .6)
 			var spine := Vector3.UP * .018
 			for v in [prev - spine, prev + spine, at]:
 				_paint(st, v, Color(.45, .40, .19), .3 + .7 * u, fog)
