@@ -1,4 +1,5 @@
 from concurrent.futures import ThreadPoolExecutor
+import importlib
 import json
 import os
 from pathlib import Path
@@ -58,13 +59,18 @@ class Modules(unittest.TestCase):
             doctor.diagnose(["character","video","directing","memory"])
 
     def test_doctor_names_optional_tracking_packages(self):
-        with patch.dict(sys.modules, {"cv2": None, "mediapipe": None}):
-            report = doctor.diagnose(["video"], offline=True)
-        for name in ("cv2", "mediapipe"):
-            self.assertIn("не установлен", report["optional"][name])
-        with patch.dict(sys.modules, {"cv2": type(sys)("cv2"), "mediapipe": type(sys)("mediapipe")}):
-            report = doctor.diagnose(["video"], offline=True)
-        self.assertEqual(report["optional"], {"cv2": "есть", "mediapipe": "есть"})
+        real = importlib.import_module
+        def check(found):
+            def load(name, *args):
+                if name not in ("cv2", "mediapipe"):
+                    return real(name, *args)
+                if not found:
+                    raise ModuleNotFoundError(name)
+            with patch("importlib.import_module", load):
+                return doctor.diagnose(["video"], offline=True)["optional"]
+        for text in check(False).values():
+            self.assertIn("не установлен", text)
+        self.assertEqual(check(True), {"cv2": "есть", "mediapipe": "есть"})
         self.assertNotIn("optional", doctor.diagnose(["environment"], offline=True))
 
     def test_version_and_isolation(self):
