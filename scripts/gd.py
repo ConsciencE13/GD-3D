@@ -326,6 +326,11 @@ def take_path(project,selected):
          "This player reads take.json only. Use --take only with the studio5 player")
     return path
 
+def staged(project):
+    """take.json of a take staged over a reference is only the actor's demo scene."""
+    return ["Проверена сцена из take.json, а не дубль по референсу. Дубль проверяет take.py check, снимает take.py render"] \
+        if (project/"reference/blocking.json").is_file() else []
+
 def render_stage(args,p,s,count):
     from cast import sha
     selected=take_path(p,args.take)
@@ -397,8 +402,7 @@ def render_stage(args,p,s,count):
             need(rows.get("take")==args.take,"Godot did not open the selected take")
         from expression import stale
         notices=review(s,rows["frames"],times)+stale(p)
-        if (p/"reference/blocking.json").is_file():
-            notices.append("Это сцена из take.json, а не дубль по референсу. Дубль проверяет и снимает take.py check / render")
+        notices+=staged(p)
         if note in log:
             notices.append("Offline Godot job: Windows certificate store unavailable")
         result=dict(engine=version,gpu=rows["gpu"],frames=len(times),shots=len(s["shots"]),
@@ -474,6 +478,7 @@ def parser():
             group.add_argument("--model",type=Path,help="Own embedded RIG-32 GLB with the five standard clips")
         if mode in ("check","stills","render"):
             c.add_argument("--out",type=Path,required=mode!="check")
+            c.add_argument("--demo",action="store_true",help="В проекте дубля по референсу всё равно взять сцену из take.json")
             c.add_argument("--take",choices=("group","portraits"),help="Open a saved studio5 take without changing take.json")
         if mode=="stills":
             selection=c.add_mutually_exclusive_group()
@@ -546,6 +551,8 @@ def main():
             return add_native(p,source,key)
         need(a.alias,"Укажи новый ID актёра: gd.py cast PROJECT ID")
         return add_actor(p,a.alias,a.ref,catalog() if a.ref else {},a.model)
+    need(a.demo or not staged(p),f"В проекте дубль по референсу, а {a.command} смотрит на сцену из take.json. Дубль: take.py "
+         f"{'check PROJECT' if a.command=='check' else 'render PROJECT OUT.rgb --png DIR'}. Нужна именно сцена из take.json: добавь --demo")
     s=read(take_path(p,a.take))
     count=validate(s,p)
     bank=read(p/"cast.json")

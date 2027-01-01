@@ -312,6 +312,14 @@ class Contract(unittest.TestCase):
                     take.check(project, skip=["nope_xy"])
                 self.stage["actors"]["lead"]["hand"] = ["clip"]
                 self.assertTrue(any("actors.lead.hand" in row for row in take.check(project)["warnings"]))
+                # Вложенные поля теряются так же тихо.
+                actor = self.stage["actors"]["lead"]
+                actor.update(reach={"L": {"tpi": [0, 0, 0]}}, step={"L": {"no": "board"}})
+                self.stage["text"]["title"]["colour"] = "#fff"
+                found_names = " ".join(take.check(project, skip=found["anchors"])["warnings"])
+                for word in ("actors.lead.reach.L.tpi", "actors.lead.step.L.no", "text.title.colour"):
+                    self.assertIn(word, found_names)
+                del actor["step"]
                 bare = dict(self.doc, tracks={k: v for k, v in self.doc["tracks"].items() if not k.endswith("_xy")})
                 with patch.object(take, "load", return_value=(bare, self.stage, take.names(bare))):
                     report = take.check(project)
@@ -458,7 +466,8 @@ class Engine(unittest.TestCase):
         path.write_text(json.dumps(doc), "utf-8")
         sheet.write_text(json.dumps(stage), "utf-8")
         report = take.check(self.project, reach_mm=.1, out=self.root/"foot")
-        self.assertTrue(report["ok"], report["problems"])
+        # Стоять на кружке негде, и проверка подошвы это видит. Остальное в порядке.
+        self.assertTrue(all("за краем cup" in row for row in report["problems"]), report["problems"])
         self.assertEqual(report["order_drift"], 0)
         self.assertLess(report["reach"]["lead.step.L"]["mm"], .1)
 

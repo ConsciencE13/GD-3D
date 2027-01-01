@@ -20,7 +20,7 @@ import gd
 from rig_schema import NAMES
 import scenery as sites
 import shotmap
-from looks import unseen
+from looks import LOOK_ONLY, unseen
 from timeline import need, number
 try:
     import rig_levels  # Optional: actors with phalanges, twist and face bones.
@@ -165,17 +165,22 @@ def inspect(doc, stage, bank=None, shapes=(), seats=None):
 
 
 FIELDS = {"": "version set look actors props points text focus hook note",
-          "actors": "cast scale clip skin reach step hands rig_follow note", "props": "node parents settle grip note"}
+          "actors": "cast scale clip skin reach step hands rig_follow note", "props": "node parents settle grip note",
+          "points": "on at note", "text": "text font size color at anchor outline outline_color sharp note",
+          "focus": "aperture clear_m note", "reach": "tip pole note", "step": "on tip note", "grip": "at rot note",
+          "look": "skin msaa grade dither pixel "+" ".join(LOOK_ONLY)}
 
 
 def strangers(stage):
     """Misspelled fields would be ignored by the player without a word."""
-    out = []
-    for group, known in FIELDS.items():
-        rows = stage.get(group, {}).items() if group else [("", stage)]
-        for key, row in rows:
-            out += [f"stage.json: плеер не знает поле {'.'.join(filter(None, (group, key, k)))}" for k in row if k not in known.split()]
-    return out
+    rows = [("", "", stage), *((k, k, stage.get(k) or {}) for k in ("look", "focus"))]
+    for group in ("actors", "props", "points", "text"):
+        rows += [(group, f"{group}.{key}", row) for key, row in (stage.get(group) or {}).items()]
+    for group, parent in (("reach", "actors"), ("step", "actors"), ("grip", "props")):
+        rows += [(group, f"{parent}.{key}.{group}.{k}", v) for key, row in (stage.get(parent) or {}).items()
+                 for k, v in row.get(group, {}).items() if isinstance(v, dict)]
+    return [f"stage.json: плеер не знает поле {'.'.join(filter(None, (path, k)))}"
+            for group, path, row in rows for k in row if k not in FIELDS[group].split()]
 
 
 def resets(doc, stage):
@@ -335,6 +340,10 @@ def init(project, blocking, scenery=None, font=None, update=False, deck=None):
     stage = draft(doc, project, old, scenery)
     fresh = [k for k, v in stage["actors"].items() if not (old or {}).get("actors", {}).get(k, {}).get("step")]
     feet, notes = footing(doc, project, stage, deck, fresh)
+    site = sites.sites().get(stage["set"], (None, {}))[1]
+    if site.get("fit_deck") and stage["set"] not in shotmap.read(project/"take.json"):
+        place.append(f"Опора {stage['set']} будет стандартного размера: в take.json нет блока {stage['set']} {{min, max}}. "
+                     "Впиши в него крайние значения deck.points")
     if font:
         need(font.suffix.lower() in (".ttf", ".otf", ".woff", ".woff2", ".fnt") and font.is_file(), f"Не шрифт: {font}")
     shapes, hands = hand_shapes(project) if rig_levels else (None, [])
@@ -439,6 +448,53 @@ def watch(project, tmp, job, cmd, env, frames, size):
     return shotmap.read(Path(job["report"]))
 
 
+def over(faces, x, z, high):
+    """Upper and lower height of the support under a point. The upper one ignores anything far above the foot, like a roof."""
+    hits = []
+    for ax, ay, az, bx, by, bz, cx, cy, cz in faces:
+        whole = (bx-ax)*(cz-az)-(cx-ax)*(bz-az)
+        if abs(whole) < 1e-12:
+            continue
+        v, w = ((x-ax)*(cz-az)-(cx-ax)*(z-az))/whole, ((bx-ax)*(z-az)-(x-ax)*(bz-az))/whole
+        if v >= -1e-6 and w >= -1e-6 and v+w <= 1+1e-6:
+            hits.append(ay+v*(by-ay)+w*(cy-ay))
+    hits = [h for h in hits if h <= high+.15]
+    return (max(hits), min(hits)) if hits else None
+
+
+def soles(doc, rows):
+    """Do the shoes touch the support? step.* cannot tell: its target is the height written in the marks.
+    The limit is a third of the support thickness, 10 to 20 mm: less is hidden by the curve of a board and the softness of a sole."""
+    report, problems, notes = {}, [], []
+    for key, row in rows.items():
+        on, side, worst, seen, bare = row["on"], key[-1], None, {}, []
+        if not row["mesh"] or not all(row["points"]):
+            notes.append(f"{key}: высота стопы над {on} не проверена, у {'опоры' if not row['mesh'] else 'стопы'} нет сетки. Посмотри кадры крупно")
+            continue
+        for frame, spots in zip(row["frames"], row["points"]):
+            same = tuple(round(v, 3) for spot in spots for v in spot)
+            if same not in seen:
+                found = [(y, over(row["faces"], x, z, y)) for x, y, z in spots]
+                found = [(y-top, top-low) for y, hit in found if hit for top, low in [hit]]
+                seen[same] = min(found) if found else None
+            if seen[same] is None:
+                bare.append(frame)
+            elif worst is None or abs(seen[same][0]) > abs(worst[0][0]):
+                worst = seen[same], frame
+        if bare:
+            problems.append(f"{key}: стопа за краем {on}, кадр {bare[0]}: под ней нет опоры. Проверь x и z в deck.feet и размер опоры")
+        if worst is None:
+            continue
+        (gap, thick), frame = worst
+        limit = min(.02, max(.01, thick/3))
+        report[key] = dict(on=on, mm=round(gap*1000, 1), frame=frame, limit_mm=round(limit*1000, 1))
+        if abs(gap) > limit:
+            now = doc["tracks"][key][frame][1]
+            problems.append(f"{key}: стопа {'висит над' if gap > 0 else 'утоплена в'} {on} на {abs(gap)*1000:.0f} мм, кадр {frame}. "
+                            f"Высота лодыжки {now:.3f} м, нужно около {now-gap:.3f}: исправь deck.feet.{side} в разметке и найди позу заново")
+    return report, problems, notes
+
+
 def check(project, px=5., reach_mm=5., settle_mm=20., out=None, skip=()):
     doc, stage, found = load(project)
     if out:
@@ -455,6 +511,10 @@ def check(project, px=5., reach_mm=5., settle_mm=20., out=None, skip=()):
     problems = [f"{k}: опора не измерена, нет points.{k}: {{on, at}} в stage.json. Не нужна: check --skip {k}"
                 for k in loose if k not in skip]
     problems += [f"{k}: {'нога' if '.step.' in k else 'рука'} не достаёт {v['mm']} мм, кадр {v['frame']}" for k, v in reach.items() if v["mm"] > reach_mm]
+    touch, trouble, unseen_soles = soles(doc, data.get("soles", {}))
+    if "soles" not in data and any(v.get("on", "world") != "world" for a in stage["actors"].values() for v in a.get("step", {}).values()):
+        unseen_soles.append("Высота стоп над опорой не проверена: плеер в проекте старый, обнови его take.py init --update")
+    problems += trouble
     lost = sorted({k.split(".")[0] for k, v in reach.items() if ".step." in k and v["mm"] > reach_mm
                    and stage["actors"][k.split(".")[0]].get("step", {}).get(k[-1], {}).get("on", "world") == "world"})
     if lost and supports(doc):
@@ -470,11 +530,11 @@ def check(project, px=5., reach_mm=5., settle_mm=20., out=None, skip=()):
         problems.append(f"Опоры без проекции: {len(anchors['missing'])}")
     if data["order_drift"] > 1e-5:
         problems.append(f"Кадр зависит от порядка: {data['order_drift']}")
-    notes, warnings = resets(doc, stage), [*strangers(stage), *unseen(project, stage)]
+    notes, warnings = [*resets(doc, stage), *unseen_soles], [*strangers(stage), *unseen(project, stage)]
     if not found["anchors"]:
         notes.append("В карте нет опор _xy: попадание в референс не измерялось, сверяй кадры")
     report = dict(ok=not problems, problems=problems, frames=len(doc["pts"]), anchors_checked=anchors["checked"],
-                  worst=anchors["worst"], reach=reach, runs=data["runs"], order_drift=data["order_drift"],
+                  worst=anchors["worst"], reach=reach, soles=touch, runs=data["runs"], order_drift=data["order_drift"],
                   unmeasured=loose, unused=found["unused"], notes=notes, warnings=warnings, visual_review="pending")
     if out:
         out.mkdir()

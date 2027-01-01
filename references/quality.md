@@ -11,7 +11,7 @@
 | Вид | `python -B scripts/gd.py stills "PROJECT" --out "FRAMES"` | Открой картинки, оцени опору, свет, края, лицо, пальцы и перекрытия |
 | Видео | [Выпуск](render.md) и при наличии референса [сверка времени](video.md) | Декодированное изображение, звук и ручная оценка событий |
 
-Для дубля по референсу (есть `PROJECT/reference/`) вместо `validate.py` и `gd.py check` запускай `take.py check PROJECT`, а кадры снимай `take.py render --png`: те команды смотрят на сцену из `take.json`.
+Для дубля по референсу (есть `PROJECT/reference/`) вместо `validate.py` и `gd.py check` запускай `take.py check PROJECT`, а кадры снимай `take.py render --png`: те команды смотрят на сцену из `take.json`. `gd.py` в таком проекте откажет (обойти: `--demo`), `validate.py` предупредит.
 
 Изолированную запись можно проверить через `validate.py FILE.json --schema character`, `--schema shot` или `--schema scene`. Схема character описывает роль в дубле. Для реальной привязки к реестру и проверки времени укажи проект целиком.
 
