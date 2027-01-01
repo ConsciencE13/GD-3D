@@ -95,7 +95,6 @@ def bake(meta, plan):
     if error:
         raise ValueError(f"{error.json_path}: {error.message}")
     ts, end = clock(meta)
-    upright(meta)
     n, cuts = len(ts), meta["cuts"]
     shot = [bisect_right(cuts, i) for i in range(n)]
     values = {}
@@ -210,7 +209,9 @@ def main():
         item.add_argument("dest", type=Path)
     args = parser.parse_args()
     if args.cmd == "bake":
-        doc = bake(read(args.ledger / "timing.json"), read(args.plan))
+        meta = read(args.ledger / "timing.json")
+        upright(meta)
+        doc = bake(meta, read(args.plan))
         args.dest.parent.mkdir(parents=True, exist_ok=True)
         write(args.dest, doc)
         print(len(doc["pts"]), "frames,", len(doc["tracks"]), "tracks")

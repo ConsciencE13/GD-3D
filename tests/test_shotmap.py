@@ -106,6 +106,8 @@ class ShotMap(unittest.TestCase):
                 self.assertEqual(done.returncode, 1, name)
                 self.assertIn(word, done.stderr)
                 self.assertFalse((root/name/"out").exists(), name)
+        # Сама функция размер не судит: ею track.py проверяет готовый план уже после замеров.
+        self.assertEqual(len(shotmap.bake(dict(meta(), size=[127, 96]), plan)["pts"]), 6)
 
     def test_invalid_clock(self):
         for row in (dict(duration="1/5"),dict(cuts=[3,3]),dict(cut_source="suggested"),
