@@ -395,8 +395,18 @@ def launch(project, tmp, job, frames=0, size=0):
                 "--position", "-8192,-8192", "--rendering-driver",
                 os.getenv("GDPSX_DRIVER", "opengl3_angle" if gd.WIN else "opengl3")]
     cmd += ["--", "--take-job", path.as_posix()]
+    # Съёмке нужен кэш шейдеров от прошлых запусков, расчёт поз их не компилирует.
+    shoot = lambda env: watch(project, tmp, job, cmd, env, frames, size)
+    return shoot(gd.profile_env(tmp)) if job["mode"] == "check" else gd.rendering(tmp, binary, shoot)
+
+
+def watch(project, tmp, job, cmd, env, frames, size):
+    """Дождаться движка и разобрать журнал. Повтор начинает с чистого места."""
+    for old in (job.get("rgb"), job.get("report")):
+        if old:
+            Path(old).unlink(missing_ok=True)
     with (tmp/"console.log").open("wb") as stream, \
-            gd._spawn([str(v) for v in cmd], cwd=project, env=gd.profile_env(tmp), stdout=stream,
+            gd._spawn([str(v) for v in cmd], cwd=project, env=env, stdout=stream,
                       stderr=subprocess.STDOUT, **gd.hidden()) as proc:
         done, moved, shown = 0, time.monotonic(), time.monotonic()
         try:

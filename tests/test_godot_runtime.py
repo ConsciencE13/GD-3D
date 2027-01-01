@@ -93,3 +93,58 @@ class GodotRuntimeTests(unittest.TestCase):
         self.assertEqual({report["exit_code"] for report in reports},{0, 0xC0000005})
         self.assertTrue(all(report["pid"]==123 and "end" in report for report in reports))
         self.assertTrue(Path(result["console"]).is_file())
+
+
+@unittest.skipUnless(os.name == "nt", "постоянный профиль нужен только Windows")
+class KeptProfile(unittest.TestCase):
+    def setUp(self):
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.root = Path(temp.name).resolve()
+        self.binary = self.root/"Godot_test_console.exe"
+        self.binary.write_bytes(b"x")
+        patcher = patch.dict(os.environ, {"GD3D_PROFILE": str(self.root/"kept")})
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+    def env(self, name):
+        return gd.rendering(self.root/name, self.binary, dict)
+
+    def test_survives_runs_and_keeps_temp_per_run(self):
+        first, second = self.env("a"), self.env("b")
+        self.assertEqual(first["APPDATA"], second["APPDATA"])
+        self.assertTrue(Path(first["APPDATA"]).is_relative_to(self.root/"kept"))
+        self.assertNotEqual(first["TMP"], second["TMP"])
+
+    def test_busy_profile_gives_a_temporary_one(self):
+        inner = []
+        outer = gd.rendering(self.root/"a", self.binary, lambda env: (inner.append(self.env("b")), env)[1])
+        self.assertNotEqual(outer["APPDATA"], inner[0]["APPDATA"])
+        self.assertEqual(Path(inner[0]["APPDATA"]), self.root/"b"/"APPDATA")
+        self.assertEqual(self.env("c")["APPDATA"], outer["APPDATA"])       # замок снят
+
+    def test_failure_drops_the_cache_and_repeats_once(self):
+        tries = []
+
+        def work(env):
+            tries.append(env["APPDATA"])
+            cache = Path(env["APPDATA"])/"Godot"/"shader.bin"
+            if len(tries) == 1:
+                cache.write_bytes(b"broken")
+                raise ValueError("сбой")
+            return "ok"
+
+        self.assertEqual(gd.rendering(self.root/"a", self.binary, work), "ok")
+        self.assertEqual(Path(tries[1]), self.root/"a"/"APPDATA")
+        self.assertFalse((Path(tries[0])/"Godot"/"shader.bin").exists())
+        self.assertEqual(self.env("b")["APPDATA"], tries[0])
+
+    def test_second_failure_is_reported(self):
+        def work(env):
+            raise ValueError("сбой")
+        with self.assertRaisesRegex(ValueError, "сбой"):
+            gd.rendering(self.root/"a", self.binary, work)
+
+    def test_can_be_switched_off(self):
+        with patch.dict(os.environ, {"GD3D_PROFILE": "off"}):
+            self.assertEqual(Path(self.env("a")["APPDATA"]), self.root/"a"/"APPDATA")
