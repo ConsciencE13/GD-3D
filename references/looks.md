@@ -1,5 +1,7 @@
 # Стили, субтитры, слои, толпа, лампы
-Один слой `assets/looks` для любого дубля. Без полей ниже картинка прежняя.
+Один слой `assets/looks` для сцен на `film.gd`. Без полей ниже картинка прежняя.
+
+Дубль по референсу (`take.py`, `reference/`) стиль сам не подключает: из `look` он берёт только `skin`, `msaa`, `grade`, `dither`, `pixel`. Если задано больше, `looks.py install`, `take.py init`, `check` и `render` вернут это в `warnings`.
 
 ```
 python scripts/looks.py list

@@ -18,6 +18,7 @@ import cast
 import gd
 from rig_schema import NAMES
 import shotmap
+from looks import unseen
 from timeline import need, number
 try:
     import rig_levels  # Optional: actors with phalanges, twist and face bones.
@@ -199,6 +200,17 @@ def draft(doc, project, old, scenery):
     return stage
 
 
+def hand_shapes(project):
+    """Built-in hand shapes plus the ones rig_grasp.py saved into the project."""
+    path = project/"hands.json"
+    book = (shotmap.read(path) if path.is_file() else {}) | rig_levels.hand_book()
+    for name, item in book.items():
+        need(name == "note" or isinstance(item, dict) and ("bones" in item or "steps" in item),
+             f"{path}: у формы {name} нет bones. Собери её заново: rig_grasp.py")
+    return {k: rig_levels.hand_shape(k, ".R", book=book) | rig_levels.hand_shape(k, ".L", book=book)
+            for k in book if k != "note"}
+
+
 def init(project, blocking, scenery=None, font=None, update=False):
     doc = shotmap.read(blocking)
     names(doc)
@@ -213,6 +225,7 @@ def init(project, blocking, scenery=None, font=None, update=False):
     stage = draft(doc, project, shotmap.read(dest/"stage.json") if update else None, scenery)
     if font:
         need(font.suffix.lower() in (".ttf", ".otf", ".woff", ".woff2", ".fnt") and font.is_file(), f"Не шрифт: {font}")
+    shapes = hand_shapes(project) if rig_levels else None
     dest.mkdir(exist_ok=update)
     for name in FILES:
         shutil.copyfile(SOURCE/name, dest/name)
@@ -221,9 +234,7 @@ def init(project, blocking, scenery=None, font=None, update=False):
             shutil.copyfile(font, dest/font.name)
         for row in stage["text"].values():
             row["font"] = row.get("font") or font.name
-    if rig_levels:
-        shapes = {k: rig_levels.hand_shape(k, ".R") | rig_levels.hand_shape(k, ".L")
-                  for k in rig_levels.hand_book() if k != "note"}
+    if shapes:
         (dest/"hands.json").write_text(json.dumps(shapes)+"\n", "utf-8")
     for name, value in (("blocking.json", doc), ("stage.json", stage)):
         (dest/name).write_text(json.dumps(value, ensure_ascii=False, indent=1 if value is stage else None,
@@ -232,7 +243,7 @@ def init(project, blocking, scenery=None, font=None, update=False):
     todo += [f"укажи points.{k}: {{on, at}}" for k in point_names(doc, stage)]
     todo += [f"впиши текст text.{k}.text" for k, v in stage["text"].items() if v.get("text") == k]
     return dict(project=str(project), created=made, stage=str(dest/"stage.json"), frames=len(doc["pts"]),
-                unused=names(doc)["unused"], todo=todo)
+                unused=names(doc)["unused"], todo=todo, warnings=unseen(project, stage))
 
 
 def load(project):
@@ -328,7 +339,7 @@ def check(project, px=5., reach_mm=5., settle_mm=20., out=None):
         problems.append(f"Кадр зависит от порядка: {data['order_drift']}")
     report = dict(ok=not problems, problems=problems, frames=len(doc["pts"]), anchors_checked=anchors["checked"],
                   worst=anchors["worst"], reach=reach, runs=data["runs"], order_drift=data["order_drift"],
-                  unmeasured=loose, unused=found["unused"], notes=resets(doc, stage), visual_review="pending")
+                  unmeasured=loose, unused=found["unused"], notes=resets(doc, stage), warnings=unseen(project, stage), visual_review="pending")
     if out:
         out.mkdir()
         for name, value in (("check.json", report), ("anchors.json", anchors),
@@ -354,7 +365,7 @@ def frame_list(items, count):
 
 
 def render(project, dest, frames=None, width=None, png=None):
-    doc, _, _ = load(project)
+    doc, stage, _ = load(project)
     chosen = frame_list(frames, len(doc["pts"]))
     w, h = doc["size"]
     if width:
@@ -384,7 +395,7 @@ def render(project, dest, frames=None, width=None, png=None):
                   ready_for_encode=full, draws=data["draws"], engine=data["engine"], gpu=data["gpu"])
     shotmap.write(note, report)
     return dict(out=str(dest), frames=len(chosen), size=[w, h], ready_for_encode=full, draws=data["draws"],
-                seconds=round(time.monotonic()-start, 1), **({"png": str(png)} if png else {}))
+                warnings=unseen(project, stage), seconds=round(time.monotonic()-start, 1), **({"png": str(png)} if png else {}))
 
 
 def main():

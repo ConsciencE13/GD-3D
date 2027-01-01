@@ -124,9 +124,10 @@ def hand_book():
     return json.loads((HOME/"assets/template/hands.json").read_text(encoding="utf8"))
 
 
-def hand_shape(name, side, amount=1., diameter_mm=None, level="full"):
-    """Форма кисти для actors[].bones: {кость: [x, y, z]} в градусах. Герою core фаланги не пишутся."""
-    shapes = {k: v for k, v in hand_book().items() if k != "note"}
+def hand_shape(name, side, amount=1., diameter_mm=None, level="full", book=None):
+    """Форма кисти для actors[].bones: {кость: [x, y, z]} в градусах. Герою core фаланги не пишутся.
+    book: свой набор форм вместо встроенного, например из hands.json проекта."""
+    shapes = {k: v for k, v in (hand_book() if book is None else book).items() if k != "note"}
     if name not in shapes or side not in schema.SIDES:
         raise ValueError("Форма кисти: "+", ".join(shapes)+"; сторона .R или .L")
     item = shapes[name]

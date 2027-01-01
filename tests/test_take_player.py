@@ -13,6 +13,7 @@ import numpy as np
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT/"scripts"))
+import looks
 import shotmap
 import take
 
@@ -309,6 +310,50 @@ class Contract(unittest.TestCase):
             self.assertEqual(json.loads(path.read_text("utf-8"))["props"]["cup"]["settle"], .5)
             with self.assertRaisesRegex(ValueError, "cast.json"):
                 take.load(project)
+
+    def test_init_warns_about_lost_style(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp).resolve()
+            project, blocking = root/"scene", root/"blocking.json"
+            blocking.write_text(json.dumps(self.doc), "utf-8")
+            self.assertEqual(take.init(project, blocking)["warnings"], [])      # grade и skin плеер читает.
+            report = looks.install(project, True, "ps2_hd")
+            self.assertIn("look.preset", report["warnings"][0])
+            sheet = json.loads((project/"take.json").read_text("utf-8"))
+            sheet["lights"] = [{"id": "key", "pos": [0, 2, 0]}]
+            (project/"take.json").write_text(json.dumps(sheet), "utf-8")
+            (note,) = take.init(project, blocking, update=True)["warnings"]
+            self.assertIn("look.preset, lights", note)
+            (project/"style.gd").write_text('var looks = load("res://looks/look.gd")\n', "utf-8")
+            path = project/"reference/stage.json"
+            path.write_text(json.dumps(json.loads(path.read_text("utf-8")) | {"hook": "res://style.gd"}), "utf-8")
+            self.assertEqual(take.init(project, blocking, update=True)["warnings"], [])
+
+    @unittest.skipUnless(take.rig_levels, "Нет scripts/rig_levels.py")
+    def test_init_takes_saved_hand_shapes(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp).resolve()
+            project, blocking = root/"scene", root/"blocking.json"
+            blocking.write_text(json.dumps(self.doc), "utf-8")
+            take.init(project, blocking)
+            made = project/"reference/hands.json"
+            builtin = json.loads(made.read_text("utf-8"))
+            self.assertEqual(set(builtin), set(take.rig_levels.hand_book())-{"note"})
+            path = project/"hands.json"
+            book = json.loads(path.read_text("utf-8"))
+            book["mug"] = {"bones": {"Index2": [1, 2, -40]}}
+            book["fist"] = {"bones": {"Index2": [0, 0, 0]}}
+            path.write_text(json.dumps(book), "utf-8")
+            take.init(project, blocking, update=True)
+            shapes = json.loads(made.read_text("utf-8"))
+            self.assertEqual(set(shapes.pop("mug")), {"Index2.L", "Index2.R"})
+            self.assertEqual(shapes, builtin)       # Встроенные формы проект не меняет.
+            path.unlink()
+            take.init(project, blocking, update=True)
+            self.assertEqual(json.loads(made.read_text("utf-8")), builtin)
+            path.write_text(json.dumps({"mug": {}}), "utf-8")
+            with self.assertRaisesRegex(ValueError, "mug"):
+                take.init(project, blocking, update=True)
 
 
 @unittest.skipUnless(ENGINE, "GD_TAKE_TEST=1 и GODOT4")

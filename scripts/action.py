@@ -111,7 +111,7 @@ def main(argv=None):
     sheet.write_text(json.dumps(stage, ensure_ascii=False, indent=1)+"\n", "utf8")
     check = call("take.py", "check", scene, "--out", out/"check", accept=(0, 2))
     report = dict(out=str(out), fit={k: fit.get(k) for k in ("median_px", "body_px", "by_point", "limb_ratio", "foot_gap_mm", "face_miss_deg", "edges")},
-                  check={k: check.get(k) for k in ("ok", "problems", "order_drift", "reach")}, advice=advice(fit, deck))
+                  check={k: check.get(k) for k in ("ok", "problems", "warnings", "order_drift", "reach")}, advice=advice(fit, deck))
     if not check["ok"]:
         return dict(report, stopped="take.py check нашёл ошибки, кадры не сняты"), 2
     film = call("take.py", "render", scene, out/"take.rgb", "--png", out/"png", *(["--frames", *args.frames] if args.frames else []))
