@@ -1,3 +1,4 @@
+from concurrent.futures import ThreadPoolExecutor
 import json
 import os
 from pathlib import Path
@@ -13,6 +14,11 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]/'scripts'))
 import route
 import release
 import doctor
+
+# Не падают, но русский текст отказа пока уходит кодами \uXXXX. Файлы соседних потоков 0.6:
+# после их правок строку можно убрать.
+CP1252_WAITING = {"action.py", "design.py", "expression.py", "pose_fit.py", "rig_grasp.py", "route.py",
+                  "toon.py", "web_profile.py"}
 
 
 class Modules(unittest.TestCase):
@@ -129,6 +135,49 @@ class Modules(unittest.TestCase):
             self.assertEqual(json.loads(checked.stdout)["not_in_package"],sorted(release.OMIT))
             (installed/"recipes/short.json").write_bytes(b"{}")
             self.assertIn("повреждён",call(installed,"release.py","--setup",Path(d)/"other").stderr)
+
+    def test_commands_speak_utf8_on_cp1252(self):
+        """Компьютер с cp1252: у каждой команды --help проходит, а отчёт и отказ печатаются в UTF-8."""
+        probe = ("import runpy,sys\n"
+                 "path=sys.argv[1]; sys.path.insert(0,sys.argv[2]); sys.argv=[path,'--help']\n"
+                 "try:\n    runpy.run_path(path,run_name='__main__'); code=0\n"
+                 "except SystemExit as exc:\n    code=exc.code\n"
+                 "sys.__stderr__.write(f'\\nPROBE {code} {sys.stdout.encoding} {sys.stderr.encoding}\\n')\n")
+        env = dict(os.environ, PYTHONIOENCODING="cp1252", PYTHONUTF8="0", PYTHONDONTWRITEBYTECODE="1")
+        scripts = route.ROOT/"scripts"
+        commands = [p for p in sorted([*scripts.glob("*.py"), *scripts.glob("portrait/*.py")])
+                    if "__main__" in p.read_text("utf8")]
+        def run(path):
+            done = subprocess.run([sys.executable,"-B","-c",probe,str(path),str(path.parent)],
+                                  capture_output=True, env=env, timeout=120)
+            return path.relative_to(scripts).as_posix(), done.stderr.decode("utf8","replace").strip()
+        with ThreadPoolExecutor(2) as pool:
+            results = dict(pool.map(run, commands))
+        self.assertGreater(len(results), 40)
+        for name, err in results.items():
+            with self.subTest(name):
+                last = err.splitlines()[-1] if err else ""
+                self.assertRegex(last, r"^PROBE 0 ", err[-600:])
+                if name not in CP1252_WAITING:
+                    self.assertRegex(last, r"^PROBE 0 utf-?8 utf-?8$",
+                                     "добавь reconfigure обоим потокам, как в release.py")
+
+    def test_cyrillic_report_on_cp1252(self):
+        env = dict(os.environ, PYTHONIOENCODING="cp1252", PYTHONUTF8="0")
+        def call(script, *args):
+            done = subprocess.run([sys.executable,"-B",str(route.ROOT/"scripts"/script),*map(str,args)],
+                                  capture_output=True, env=env, timeout=300)
+            return done.returncode, done.stdout.decode("utf8"), done.stderr.decode("utf8")
+        with tempfile.TemporaryDirectory() as d:
+            work = Path(d)/"Рабочая копия"
+            code, out, err = call("release.py", "--setup", work)
+            self.assertEqual(code, 0, err)
+            self.assertEqual(Path(json.loads(out)["workspace"]).name, work.name)
+            code, out, err = call("release.py", "--setup", work)
+            self.assertIn("Нужна новая папка", err)
+            code, out, err = call("shotmap.py", "bake", Path(d)/"нет разметки", "plan.json", "out.json")
+            self.assertEqual(code, 1)
+            self.assertIn("нет разметки", err)
 
     def test_offline_editor(self):
         folder = route.ROOT / "assets/web"

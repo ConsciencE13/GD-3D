@@ -122,7 +122,8 @@ def main():
 
 
 if __name__ == "__main__":
-    sys.stdout.reconfigure(encoding="utf-8")
+    for stream in (sys.stdout, sys.stderr):
+        stream.reconfigure(encoding="utf-8", errors="backslashreplace")
     try:
         print(json.dumps(main(), indent=2, ensure_ascii=False))
     except (OSError, ValueError, TypeError, KeyError) as exc:

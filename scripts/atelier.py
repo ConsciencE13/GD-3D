@@ -242,6 +242,8 @@ def main(argv=None):
     return dict(project=str(project),seconds=seconds)
 
 if __name__=="__main__":
+    for stream in (sys.stdout, sys.stderr):
+        stream.reconfigure(encoding="utf-8", errors="backslashreplace")
     try:
         print(json.dumps(main(),allow_nan=False))
     except (ValueError,KeyError,TypeError,OSError) as e:

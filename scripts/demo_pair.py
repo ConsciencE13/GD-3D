@@ -65,9 +65,10 @@ def build(p):
 
 
 if __name__=='__main__':
+    for stream in (sys.stdout, sys.stderr):
+        stream.reconfigure(encoding="utf-8", errors="backslashreplace")
     ap=argparse.ArgumentParser(description=PRODUCT+" · "+__doc__)
     ap.add_argument('--version',action='version',version=PRODUCT)
     ap.add_argument('project',type=Path)
-    sys.stdout.reconfigure(encoding='utf8')
     try: print(json.dumps(build(ap.parse_args().project),ensure_ascii=False))
     except (ValueError,OSError) as exc: raise SystemExit(str(exc)) from None

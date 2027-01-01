@@ -218,6 +218,8 @@ def main():
 
 
 if __name__=="__main__":
+    for stream in (sys.stdout, sys.stderr):
+        stream.reconfigure(encoding="utf-8", errors="backslashreplace")
     try:
         print(json.dumps(main()))
     except (ValueError, OSError, KeyError, TypeError, ZeroDivisionError, wave.Error, av.FFmpegError) as exc:

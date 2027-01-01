@@ -103,6 +103,8 @@ def gallery(project,dest):
     return dict(out=str(dest),models=len(slots),poses=len(slots)*25,max_joint_mm=max(s["max_joint_mm"] for s in slots))
 
 if __name__=="__main__":
+    for stream in (sys.stdout, sys.stderr):
+        stream.reconfigure(encoding="utf-8", errors="backslashreplace")
     parser=argparse.ArgumentParser(description=__doc__)
     parser.add_argument("model",type=Path)
     parser.add_argument("dest",type=Path)

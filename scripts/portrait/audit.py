@@ -1,6 +1,6 @@
 """Measure orthographic captures. Ratios are fractions of visible height;
 an absolute delta is in percentage points, never a similarity score."""
-import argparse,json,hashlib
+import argparse,json,hashlib,sys
 from pathlib import Path
 from PIL import Image
 import numpy as np
@@ -66,4 +66,7 @@ def main():
     if args.out:
         with args.out.open('x',encoding='utf8') as f: f.write(result)
     print(json.dumps(report['silhouette'],indent=2))
-if __name__=='__main__': main()
+if __name__=='__main__':
+    for stream in (sys.stdout, sys.stderr):
+        stream.reconfigure(encoding="utf-8", errors="backslashreplace")
+    main()
