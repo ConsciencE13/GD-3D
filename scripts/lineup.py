@@ -50,6 +50,8 @@ def select(project, ids, refs, labels):
     bank = cast.read(project/"cast.json")
     for key in ids:
         need(cast.valid_id(key) in bank, f"Unknown cast ID: {key}")
+    cast.need_glb(bank, ids, "lineup.py снимает только GLB. Собери нативных героев на одной площадке "
+                             "(gd.py cast --native) и сними их командой gd.py stills")
     actors = [dict(cast=k) for k in ids]
     if refs:
         catalog = cast.catalog()

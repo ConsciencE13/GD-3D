@@ -1,5 +1,5 @@
 {
-  "version": "1.1.1",
+  "version": "1.3.0",
   "goal": "Покадровая постановка по видео, перенос PTS, контроль проекций, выпуск и сверка MP4",
   "requires": {},
   "owns": [
@@ -15,7 +15,26 @@
     "recipes/shotmap.json",
     "tests/test_shotmap.py",
     "references/reference_take.md",
-    "references/mouth_geometry.md"
+    "references/mouth_geometry.md",
+    "references/ingest.md",
+    "scripts/ingest.py",
+    "schemas/reference.schema.json",
+    "tests/test_ingest.py",
+    "scripts/track.py",
+    "references/tracking.md",
+    "tests/test_track.py",
+    "tests/track_scene.py",
+    "tests/bench_track.py",
+    "scripts/likeness.py",
+    "tests/test_likeness.py",
+    "references/likeness.md",
+    "scripts/take.py",
+    "assets/reference/take_player.gd",
+    "assets/reference/take_player.tscn",
+    "assets/reference/take_ik.gd",
+    "assets/reference/take_text.gd",
+    "tests/test_take_player.py",
+    "references/take_player.md"
   ],
   "match": [
     "разбери.*(видео|ролик|mp4)",
@@ -33,6 +52,12 @@
     "один (в|к) один",
     "shotmap",
     "vfr",
-    "frame.by.frame"
+    "frame.by.frame",
+    "инстаграм|instagram",
+    "\\b(повтор|воссозда|скопиру|перенес|разбери)\\w*.*\\b(видео|рилс|клип|mp4|инст)",
+    "ingest",
+    "наплыв|склейк",
+    "надпис|субтитр",
+    "сходств"
   ]
 }

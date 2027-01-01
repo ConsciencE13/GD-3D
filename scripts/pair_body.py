@@ -378,6 +378,7 @@ def build_body(image, spec, rest, skin, *, side_sections=None, back_image=None):
                        (.51,.05,.048,0,0,1.),(.554,.048,.044,.001,0,1.),
                        (.625,.035,.036,.002,0,1.),(.685,.027,.031,0,0,.96),
                        (.724,.024,.032,0,0,.87)],16,limb,skin_tex,arm_weights)
+            mesh.parts[-1]['tag'] = ('arm',side)
         if 'patch' in palette:
             def patch(row,u,v):
                 x,ry,rz,dy,t,c = row
@@ -413,6 +414,7 @@ def _hand(mesh,rest,side,s,limb,weights,skin_tex):
         (-.024,.023,.029,0,.8),(.008,.023,.031,0,.92),(.043,.024,.044,0,1),
         (.075,.019,.045,-.002,.98),(.098,.014,.039,-.002,.82)]],
         12,limb,skin_tex,weights)
+    mesh.parts[-1]['tag'] = ('hand',side)
     for finger,length,radius,spread in [
         ('Thumb',.069,.014,.034),('Index',.083,.010,.006),('Middle',.091,.010,.002),
         ('Ring',.083,.0098,-.002),('Little',.065,.0088,-.006)]:
@@ -427,6 +429,7 @@ def _hand(mesh,rest,side,s,limb,weights,skin_tex):
             return _mix('Hand'+side,finger+side,w)
         mesh.loft([(-.17,1,.78),(.12,1.03,.95),(.46,.94,.95),(.54,.89,.77),
                    (.60,.89,.96),(.84,.82,.99),(1.,.48,.95)],8,finger_point,skin_tex,bone)
+        mesh.parts[-1]['tag'] = ('hand',side)
 
 
 def _patch(mesh,cloth,place,texture,weights,s):

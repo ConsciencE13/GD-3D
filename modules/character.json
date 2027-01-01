@@ -1,5 +1,5 @@
 {
-  "version": "1.6.0",
+  "version": "1.8.0",
   "goal": "Герой по описанию и листам, лицо, сетка, мимика и взгляд",
   "requires": {
     "rig": 1
@@ -65,7 +65,13 @@
     "references/web_profile.md",
     "assets/native/*",
     "assets/web/*",
-    "tests/native/*"
+    "tests/native/*",
+    "assets/toon/*",
+    "references/toon.md",
+    "scripts/toon.py",
+    "scripts/toon_body.py",
+    "scripts/toon_mesh.py",
+    "tests/character/test_toon.py"
   ],
   "match": [
     "персонаж",
@@ -106,6 +112,10 @@
     "web_profile",
     "native_refs",
     "реле[йяюе]|relay|гарнитур|studio\\.py",
-    "html.*(лиц|тел|геро|персонаж)"
+    "html.*(лиц|тел|геро|персонаж)",
+    "девушк|женщин|мужчин|\\bпар(ень|ня|ню)\\b",
+    "волос",
+    "пластилин|глин(а|ян)",
+    "\\btoon\\b"
   ]
 }

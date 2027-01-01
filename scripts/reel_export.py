@@ -19,6 +19,7 @@ import reel
 from shotmap import clock, read
 
 RATE = 48000
+EDGE_FRAMES = 2
 
 
 def aligned(path, origin, samples):
@@ -58,7 +59,13 @@ def sound(meta, source, dest, pad):
         raise ValueError("Wrong source for timing.json")
     _, end = clock(meta)
     pcm, info = aligned(source, F(meta["video_origin"]), round(end*RATE))
-    if not pad and (info["lead"] or info["tail"]):
+    # Перекодированные ролики часто теряют кадр-другой звука на краю. Больше двух кадров — уже не тот файл.
+    span = end*RATE/meta["count"]
+    edges = (info["lead"],info["tail"])
+    short = max(edges) <= EDGE_FRAMES*span
+    info.update(lead_frames=round(float(edges[0]/span),3),tail_frames=round(float(edges[1]/span),3),
+                silence="none" if not any(edges) else "tolerance" if short else "pad")
+    if not pad and not short:
         raise ValueError(f"Uncovered audio edges {info}. Inspect before using --pad")
     with dest.open("xb") as fh, wave.open(fh,"wb") as track:
         track.setparams((2,2,RATE,0,"NONE","not compressed"))
@@ -82,7 +89,7 @@ def pair_frame(ref, rgb, i, shot, w, h):
     draw.text((12,14),f"REF    /    {shot:02d}",font=font,fill="#eae3da")
     draw.text((w+16,14),f"GODOT    /    {i:05d}",font=font,fill="#f6c489")
     for x,frame in [(0,ref),(w+4,rgb)]:
-        canvas.paste(frame.to_image(width=w,height=h,interpolation="BICUBIC"),(x,46))
+        canvas.paste(frame.to_image(width=w,height=h,interpolation="BICUBIC",src_colorspace=reel.matrix(frame)),(x,46))
     return av.VideoFrame.from_image(canvas)
 
 
@@ -136,6 +143,10 @@ def encode(meta, raw, dest, wav=None, pair=None):
             v = mux.add_stream("libx264",rate=rate)
             v.codec_context.width,v.codec_context.height = size
             v.codec_context.pix_fmt = "yuv420p"
+            # Tag and convert as BT.709. Untagged BT.601 shifts hue against the reference.
+            v.codec_context.colorspace = v.codec_context.color_trc = v.codec_context.color_primaries = 1
+            v.codec_context.color_range = 1
+            to_yuv = av.video.reformatter.VideoReformatter()
             v.codec_context.thread_count = 5
             v.codec_context.max_b_frames = 0
             v.time_base = v.codec_context.time_base = unit
@@ -156,6 +167,8 @@ def encode(meta, raw, dest, wav=None, pair=None):
                     if reel.at(ref) != F(meta["video_origin"])+t:
                         raise ValueError(f"Reference clock mismatch at {i}")
                     frame = pair_frame(ref,frame,i,1+bisect_right(meta["cuts"],i),tw,th)
+                frame = to_yuv.reformat(frame,format="yuv420p",dst_colorspace="ITU709",
+                                        src_color_range="JPEG",dst_color_range="MPEG",threads=1)
                 frame.pts, frame.time_base = stamps[i],unit
                 video(frame)
                 while pos<samples and pos*ticks<stamps[i+1]*RATE:
@@ -167,7 +180,7 @@ def encode(meta, raw, dest, wav=None, pair=None):
                 mux.mux(a.encode())
         check = reel.inspect(path)
         if (check["size"] != size or list(map(F,check["pts"])) != times or F(check["duration"]) != end or
-                F(check["video_origin"]) or check["audio_streams"] != int(bool(wav))):
+                F(check["video_origin"]) or check["damaged"] or check["audio_streams"] != int(bool(wav))):
             raise ValueError("Decoded video does not match exposure clock")
         if wav:
             with av.open(str(path)) as result:

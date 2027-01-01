@@ -124,11 +124,31 @@ static func frame_hair(rig: Node3D, skeleton: Skeleton3D, enabled: bool=true) ->
     material.set_shader_parameter("hair_head",delta)
     material.set_shader_parameter("follow_head",enabled)
 
+# Уровень full: те же каналы mouth и lip_shape двигают кости. Поворот добавляется к жесту дубля,
+# повторный вызов в том же кадре не накапливается.
+static func _jaw(rig: Node3D, skeleton: Skeleton3D, amount: float, shape: float) -> void:
+    var turn := {"Jaw": Vector3(10.*amount, 0., 0.)}
+    for side in [[".L", 1.], [".R", -1.]]:
+        turn["LipCorner"+side[0]] = Vector3(-1.5*maxf(shape,0.), side[1]*(5.*maxf(shape,0.)+9.*minf(shape,0.)), 0.)*amount
+    var last: Dictionary = rig.get_meta(&"psx_jaw", {})
+    for name in turn:
+        var i := skeleton.find_bone(name)
+        var base := skeleton.get_bone_pose_rotation(i)
+        if last.has(name) and absf(base.dot(last[name][1])) > 1.-1e-7:
+            base = last[name][0]
+        skeleton.set_bone_pose_rotation(i, (base*Quaternion.from_euler(turn[name]*PI/180.)).normalized())
+        last[name] = [base, skeleton.get_bone_pose_rotation(i)]
+    rig.set_meta(&"psx_jaw", last)
+
 # Optional runtime effect. Call after posing. Zero resets to the untouched GLB.
 static func speak(rig: Node3D, skeleton: Skeleton3D, amount: float, reference: Variant, shape: float = 0.0, seal: float = 0.0) -> void:
     if not rig.has_meta(&"psx_skin"):
         return
     var material: ShaderMaterial = rig.get_meta(&"psx_skin")
+    if is_instance_valid(skeleton) and skeleton.find_bone("Jaw") >= 0:
+        material.set_shader_parameter(&"speech", 0.0)
+        _jaw(rig, skeleton, clampf(amount, 0., 1.), clampf(shape, -1., 1.))
+        return
     material.set_shader_parameter(&"lip_shape", clampf(shape,-1.0,1.0))
     var atlas := material.get_shader_parameter(&"atlas") as Texture2D
     var relay: bool = reference == _MOUTH.relay if reference is Vector4 else (reference is String and reference=="relay")

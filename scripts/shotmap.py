@@ -35,6 +35,50 @@ def clock(meta):
     return times, end
 
 
+def rotation(name, size):
+    """Four numbers on these channels are a quaternion x, y, z, w."""
+    return size == 4 and (name.endswith((".quat", ".rot", "_rot")) or ".bone." in name)
+
+
+def unit(q):
+    size = math.hypot(*q)
+    if size < 1e-6:
+        raise ValueError(f"Zero quaternion {q}")
+    return [v/size for v in q]
+
+
+def slerp(a, b, t):
+    dot = min(1., sum(x*y for x, y in zip(a, b)))
+    angle = math.acos(dot)
+    if angle < 1e-6:
+        return b if t else a
+    return [(x*math.sin((1-t)*angle)+y*math.sin(t*angle))/math.sin(angle) for x, y in zip(a, b)]
+
+
+def slopes(ts, ys):
+    """Monotone cubic tangents (Fritsch-Carlson) on uneven exposures: speed is continuous
+    through each key, and no value leaves the range of its two neighbouring keys."""
+    h = [b-a for a, b in zip(ts, ts[1:])]
+    d = [(b-a)/c for a, b, c in zip(ys, ys[1:], h)]
+    if len(d) < 2:
+        return d*2
+    def edge(h0, h1, d0, d1):
+        m = ((2*h0+h1)*d0-h0*d1)/(h0+h1)
+        if m*d0 <= 0:
+            return 0.
+        return 3*d0 if d0*d1 <= 0 and abs(m) > 3*abs(d0) else m
+    inner = []
+    for h0, h1, d0, d1 in zip(h, h[1:], d, d[1:]):
+        a, b = 2*h1+h0, h1+2*h0
+        inner.append((a+b)/(a/d0+b/d1) if d0*d1 > 0 else 0.)
+    return [edge(h[0], h[1], d[0], d[1]), *inner, edge(h[-1], h[-2], d[-1], d[-2])]
+
+
+def hermite(t, span, a, b, ma, mb):
+    value = a+t*t*(3-2*t)*(b-a) + span*t*(1-t)*((1-t)*ma-t*mb)
+    return min(max(value, min(a, b)), max(a, b))  # Rounding only. The curve itself is monotone.
+
+
 def bake(meta, plan):
     error = next(Draft202012Validator(SCHEMA).iter_errors(plan), None)
     if error:
@@ -47,8 +91,9 @@ def bake(meta, plan):
     for name, runs in plan["tracks"].items():
         rows = values[name] = [None]*n
         size = len(runs[0]["keys"][0])
-        if name.endswith("_xy") and size != 3:
-            raise ValueError(f"{name}: expected frame, x, y")
+        if name.endswith("_xy") and size not in (3, 4):
+            raise ValueError(f"{name}: expected frame, x, y and an optional depth in metres")
+        turn = rotation(name, size-1)
         last = -1
         for run in runs:
             keys, mode = run["keys"], run.get("mode", "linear")
@@ -63,14 +108,34 @@ def bake(meta, plan):
                 rows[i] = row
                 last = i
                 review.add(i)
-            for (a, *left), (b, *right) in zip(keys, keys[1:]):
+            if turn:
+                # q and -q are the same orientation. Interpolate along the shorter arc.
+                fixed = []
+                for i, *row in keys:
+                    q = unit(row)
+                    if fixed and sum(x*y for x, y in zip(q, fixed[-1][1:])) < 0:
+                        q = [-v for v in q]
+                    rows[i] = q
+                    fixed.append([i, *q])
+                keys = fixed
+            stamps = [float(ts[i]) for i, *_ in keys]
+            tangents = ([slopes(stamps, column) for column in list(zip(*keys))[1:]]
+                        if mode == "spline" and len(keys) > 1 else None)
+            for k, ((a, *left), (b, *right)) in enumerate(zip(keys, keys[1:])):
                 for i in range(a+1, b):
                     t = float((ts[i]-ts[a]) / (ts[b]-ts[a]))
                     if mode == "hold":
                         t = 0.
                     elif mode == "smooth":
                         t = t*t*(3-2*t)
-                    rows[i] = [x+(y-x)*t for x, y in zip(left, right)]
+                    if tangents:
+                        row = [hermite(t, stamps[k+1]-stamps[k], x, y, m[k], m[k+1])
+                               for x, y, m in zip(left, right, tangents)]
+                        rows[i] = unit(row) if turn else row
+                    elif turn:
+                        rows[i] = slerp(left, right, t)
+                    else:
+                        rows[i] = [x+(y-x)*t for x, y in zip(left, right)]
     events = plan.get("events", [])
     for i, name in events:
         if type(i) is not int or not 0 <= i < n:

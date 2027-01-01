@@ -1,9 +1,10 @@
 """Timing contract for Godot stage, camera and motion data."""
 from bisect import bisect_left, bisect_right
+import json
 import math
 import wave
 from cast import CLIPS, valid_id
-from rig_schema import NAMES
+from rig_levels import record_names
 
 def need(ok, what):
     if not ok:
@@ -29,6 +30,10 @@ def events(rows,d,what):
         prev=t
         yield r
 
+def frame_count(duration,fps):
+    """Единый счёт кадров: неполный последний шаг тоже получает экспозицию."""
+    return max(1,math.ceil(duration*fps-1e-7))
+
 def validate(s,project):
     need(s["version"]=="0.1","Expected take.json format 0.1")
     need(valid_id(s["set"]) and (project/(s["set"]+".gd")).is_file(),"Unknown set")
@@ -45,6 +50,8 @@ def validate(s,project):
     for k in ("dither","grade"):
         need(number(look.get(k,0)) and 0<=look.get(k,0)<=1,"Expected 0..1 for "+k)
     need(type(look.get("pixel",1)) is int and look.get("pixel",1)>0,"Invalid pixel size")
+    registry=project/"cast.json"
+    bank=json.loads(registry.read_text(encoding="utf8")) if registry.is_file() else {}
     ids=set()
     for a in s["actors"]:
         key=valid_id(a["id"])
@@ -64,8 +71,10 @@ def validate(s,project):
         if "lip_seal" in a:
             keys(a["lip_seal"],2,key+".lip_seal")
             need("mouth" in a and all(0<=v<=1 for _,v in a["lip_seal"]), "Expected lip contact in 0..1")
+        need(number(a.get("rig_follow",1)) and 0<=a.get("rig_follow",1)<=1,"Expected 0..1 for rig_follow")
+        known=record_names(bank.get(a["cast"],{}))
         for bone,k in a.get("bones",{}).items():
-            need(bone in NAMES, f"Unknown RIG-32 bone: {bone}")
+            need(bone in known, f"Unknown RIG-32 bone: {bone}" if len(known)==32 else f"Нет кости {bone} на уровне рига этого героя")
             keys(k,4,key+"."+bone)
         if a.get("clips"):
             for c in events(a["clips"],d,key+".clips"):
@@ -102,7 +111,10 @@ def validate(s,project):
                      and clip.getnframes()>0 and clip.getcomptype()=="NONE","Expected PCM16 WAV at 48 kHz")
         except (EOFError,wave.Error) as err:
             raise ValueError("Invalid WAV: "+filename) from err
-    count=max(1,math.ceil(d*s["fps"]-1e-7))
+    if any(k in s for k in ("lights","plates","crowd","captions")) or any(k in look for k in ("preset","finish","finish_keys","surface")):
+        from looks import validate_spec
+        validate_spec(s,project)
+    count=frame_count(d,s["fps"])
     board(s,count)
     return count
 

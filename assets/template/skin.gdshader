@@ -1,5 +1,7 @@
 shader_type spatial;
-#ifdef GDPSX_SOURCE
+#ifdef GD_LOOK
+render_mode cull_disabled, fog_disabled;
+#elif defined(GDPSX_SOURCE)
 render_mode cull_disabled, unshaded, fog_disabled;
 #else
 render_mode cull_disabled, diffuse_lambert, specular_disabled;
@@ -24,6 +26,14 @@ varying vec4 region;
 varying vec3 vertex_color;
 varying vec3 lip;
 
+#ifdef GD_LOOK
+// Surface styles from assets/looks. Compiled only by look.gd: without this
+// define the shader text below is the same as before.
+#include "res://looks/surface.gdshaderinc"
+varying float look_face;
+varying vec3 look_rest;
+#endif
+
 // Coordinates in the 3136 x 1344 Relay atlas. Follow the lower edge of
 // the upper teeth, independently of the painted upward corners of the lips.
 float bite_line(float u) {
@@ -42,6 +52,10 @@ float aperture(float u) {
 }
 
 void vertex() {
+#ifdef GD_LOOK
+    look_face = look_cells.x;
+    look_rest = VERTEX;
+#endif
     vertex_color = COLOR.rgb;
     lip = vec3(0.0);
     region = vec4(0.0);
@@ -50,6 +64,10 @@ void vertex() {
         ivec2 index = ivec2(VERTEX_ID % size.x, VERTEX_ID / size.x);
         vertex_color = texelFetch(colors, index, 0).rgb;
         ivec2 rest_index = index + ivec2(0, size.y / 2);
+#ifdef GD_LOOK
+        look_rest = texelFetch(colors, rest_index, 0).xyz;
+        look_face = look_rest.y > look_neck ? look_cells.x : look_cells.y;
+#endif
         if (native_scale>0.) {
             region = vec4(texelFetch(colors,rest_index,0).xyz/native_scale,texelFetch(colors,index,0).a);
             if (follow_head && abs(region.w-.5)<.01) {
@@ -127,6 +145,12 @@ vec3 compatibility_output(vec3 encoded) {
 }
 
 vec3 sample_linear(vec2 uv) {
+#ifdef GD_LOOK
+    // Below one atlas pixel the style leaves the texture alone.
+    if (look_face > 1.0) {
+        return look_texels(atlas, uv, look_face, OUTPUT_IS_SRGB);
+    }
+#endif
     // Godot Compatibility samples and outputs sRGB. Interpolate in linear
     // light, clamping each texel to the atlas edge (glTF LINEAR + CLAMP).
     if (OUTPUT_IS_SRGB) {
@@ -223,8 +247,21 @@ void fragment() {
         vec3 inside = mix(vec3(0.015, 0.003, 0.003), vec3(0.095, 0.012, 0.012), tongue);
         base = mix(base, inside, gap);
     }
+#ifdef GD_LOOK
+    // Parts coloured by vertices sit on one atlas pixel. Draw their texels in the rest pose.
+    if (length(fwidth(UV) * vec2(textureSize(atlas, 0))) < 0.02 * length(fwidth(look_rest)) * 1000.0) {
+        base *= look_worn(look_rest, vec3(0.0));
+    }
+    vec3 look_normal = dot(NORMAL, VIEW) < 0.0 ? -NORMAL : NORMAL;
+    look_normal = look_facet_normal(look_normal, VERTEX, VIEW);
+    vec3 look_own = look_paint(to_srgb(max(base, vec3(0.0))), look_normal, VIEW, INV_VIEW_MATRIX);
+    base = look_matte(base, look_normal, INV_VIEW_MATRIX);
+    EMISSION = OUTPUT_IS_SRGB ? compatibility_output(look_own) : to_linear(look_own);
+    NORMAL = look_normal;
+    AO = 1.0 - look_painted; // painted light replaces the ambient one
+#endif
     ALBEDO = OUTPUT_IS_SRGB ? compatibility_output(to_srgb(max(base, vec3(0.0)))) : base;
-#ifndef GDPSX_SOURCE
+#if !defined(GDPSX_SOURCE) && !defined(GD_LOOK)
     ROUGHNESS = roughness;
     SPECULAR = 0.0;
     if (dot(NORMAL, VIEW) < 0.0) {
@@ -232,3 +269,10 @@ void fragment() {
     }
 #endif
 }
+
+#ifdef GD_LOOK
+void light() {
+    DIFFUSE_LIGHT += look_lambert(NORMAL, LIGHT) * ATTENUATION * LIGHT_COLOR / PI;
+    SPECULAR_LIGHT += look_gloss(NORMAL, LIGHT, VIEW) * ATTENUATION * LIGHT_COLOR;
+}
+#endif

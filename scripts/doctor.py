@@ -5,7 +5,7 @@ import json
 import subprocess
 import sys
 
-from route import ROOT, names, resolve
+from route import ROOT, missing, names, omitted, resolve
 
 
 def diagnose(requested, offline=False):
@@ -14,9 +14,8 @@ def diagnose(requested, offline=False):
     rows = resolve(requested)
     report = {"modules": {k: r["version"] for k, r in rows.items()}, "python": sys.version.split()[0]}
     for name, row in rows.items():
-        for pattern in row["owns"]:
-            if not any(f.is_file() for f in ROOT.glob(pattern)):
-                raise ValueError(f"{name}: missing {pattern}")
+        if absent := missing(row):
+            raise ValueError(f"{name}: missing {', '.join(absent)}")
     imports = {"numpy": {"character","rig","video","render"},
                "PIL": {"character","video","render","directing","rig"},
                "jsonschema": {"quality","directing","animation","character","video"},
@@ -31,14 +30,22 @@ def diagnose(requested, offline=False):
             raise ValueError("Invalid RIG-32")
     if "character" in rows and set(rows) == set(names()):
         from pair import verify_kate, verify_demo
-        verify_demo()
+        left_out = omitted()
+        if not any(name.startswith("examples/") for name in left_out):
+            verify_demo()
         verify_kate()
         report["presets"] = "verified"
+        if left_out:
+            report["not_in_package"] = left_out
     if "catalog" in rows:
         import cast
         from rig import inspect
-        report["catalog"] = list(cast.catalog())
-        for key in report["catalog"]:
+        left_out = {name for name in omitted() if name.startswith("assets/cast/")}
+        if left_out and set(rows) == set(names()):
+            report["catalog"] = "not in package"
+        else:
+            report["catalog"] = list(cast.catalog())
+        for key in report["catalog"] if isinstance(report["catalog"],list) else []:
             inspect(cast.LIBRARY / (key+".glb"))
     if "quality" in rows:
         from validate import validators

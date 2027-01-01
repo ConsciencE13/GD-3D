@@ -32,6 +32,7 @@ def structure(kind, data):
 
 
 def project_report(project, take=None, all_cast=False):
+    from expression import stale
     from gd import control_times, take_path
     project = project.resolve(strict=True)
     for name in ("project.godot", "stage.tscn", "film.gd", "cast.json", "take.json"):
@@ -50,7 +51,7 @@ def project_report(project, take=None, all_cast=False):
     cast.verify(project, cast.references_for(bank, chosen), chosen)
     return dict(checked="data", take=take or "take.json", frames=count, fps=spec["fps"],
                 actors=len(roles), models=len(set(a["cast"] for a in chosen)),
-                shots=len(spec["shots"]), controls=[round(t * spec["fps"]) for t in board(spec, count)])
+                shots=len(spec["shots"]), warnings=stale(project), controls=[round(t * spec["fps"]) for t in board(spec, count)])
 
 
 def main():
@@ -69,7 +70,9 @@ def main():
 
 
 if __name__ == "__main__":
+    for stream in (sys.stdout, sys.stderr):
+        stream.reconfigure(encoding="utf-8", errors="backslashreplace")
     try:
-        print(json.dumps(main()))
+        print(json.dumps(main(), ensure_ascii=False))
     except (ImportError, ValueError, KeyError, OSError, TypeError, IndexError, AttributeError) as exc:
         sys.exit(f"validate: {exc}")

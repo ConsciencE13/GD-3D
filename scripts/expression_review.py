@@ -10,6 +10,8 @@ from PIL import Image, ImageDraw
 
 from cast import read
 from expression import need, number
+from reel import matrix
+from timeline import frame_count
 
 
 def marks(project, role, indices, table):
@@ -53,7 +55,7 @@ def decode(movie, points):
             need(all(number(v,-100000,100000) for v in (x,y,ex,ey)), "Invalid coordinates")
             if (ex,ey)==(0,0) or not (0<=x<size[0] and 0<=y<size[1] and 0<=ex<size[0] and 0<=ey<size[1]):
                 continue
-            rgb=frame.to_image()
+            rgb=frame.to_image(src_colorspace=matrix(frame))
             # The left panel shows both landmarks, the right panels are unscaled.
             h=max(80, round(1.24*((x-ex)**2+(y-ey)**2)**.5))
             cx,cy=round((ex+x)/2),round((ey+y)/2)
@@ -86,7 +88,7 @@ def review(project,movie,out,role=None,frames=None,table=None,before=None,ledger
             need(len(actual)==len(pts) and all(abs(float(a)-b)<1e-7 for a,b in zip(pts,actual)),
                  "Player PTS differ")
         else:
-            need(len(pts)==round(take["duration"]*take["fps"]) and
+            need(len(pts)==frame_count(take["duration"],take["fps"]) and
                  all(t*take["fps"]==i for i,t in enumerate(pts)), "Take PTS differ")
     columns=[("AFTER",current)]
     if before:

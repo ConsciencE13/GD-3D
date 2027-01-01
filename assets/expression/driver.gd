@@ -7,6 +7,11 @@ var bound := {}
 func _init() -> void:
 	var path: String = get_script().resource_path.get_base_dir().path_join("performance.json")
 	book = JSON.parse_string(FileAccess.get_file_as_string(path))
+	var files: Dictionary = book.get("source", {}).get("files", {})
+	for name in files:
+		var file: String = "res://" + name
+		if FileAccess.file_exists(file) and FileAccess.get_sha256(file) != files[name]:
+			push_warning("Слой лица устарел: %s изменён после expression.py. Проверь validate.py и пересобери слой" % name)
 
 func _bind(role: String, model: Node3D, skeleton: Skeleton3D) -> bool:
 	var face := model.get_meta(&"psx_skin", null) as ShaderMaterial
@@ -21,9 +26,15 @@ func _bind(role: String, model: Node3D, skeleton: Skeleton3D) -> bool:
 		return false
 	# Never mutate a shared material or its profile. Keep all original parameters.
 	var copy := ShaderMaterial.new()
-	if face.shader.code.begins_with("#define GDPSX_SOURCE"):
+	# Carry every leading define: source colors, and the style chosen by looks/look.gd.
+	var head_lines := ""
+	for line in face.shader.code.split("\n"):
+		if not line.begins_with("#define "):
+			break
+		head_lines += line + "\n"
+	if head_lines != "":
 		var source := Shader.new()
-		source.code = "#define GDPSX_SOURCE\n" + Layer.code
+		source.code = head_lines + Layer.code
 		copy.shader = source
 	else:
 		copy.shader = Layer
@@ -48,9 +59,15 @@ func _bind(role: String, model: Node3D, skeleton: Skeleton3D) -> bool:
 	return true
 
 func at_time(role: String, model: Node3D, skeleton: Skeleton3D, seconds: float) -> Dictionary:
+	return drive(role,model,skeleton,frame_at(seconds))
+
+func frame_at(seconds: float) -> int:
 	# Floor lookup, including the first exposure after a cut.
-	var i: int = book.pts.bsearch(seconds+0.00000001, false)-1
-	return drive(role,model,skeleton,maxi(0,i))
+	var i := maxi(0, book.pts.bsearch(seconds+0.00000001, false)-1)
+	# A typed time such as 1.1333333 means the next exposure, unless the player is still before its cut.
+	if i+1 < book.pts.size() and book.pts[i+1]-seconds < 0.0005 and not book.cuts.has(float(i+1)):
+		i += 1
+	return i
 
 func drive(role: String, model: Node3D, skeleton: Skeleton3D, i: int) -> Dictionary:
 	if not book.roles.has(role):

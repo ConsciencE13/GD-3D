@@ -1,0 +1,307 @@
+"""Уровни рига core, hands, full: порядок костей, веса, клипы, выбор уровня и правила."""
+from copy import deepcopy
+import json
+import os
+from pathlib import Path
+import subprocess
+import sys
+import tempfile
+import unittest
+from unittest.mock import patch
+
+import numpy as np
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT/"scripts"))
+import cast
+import gd
+import pair
+import pair_rig
+import rig_levels as levels
+import rig_schema as schema
+import studio
+
+
+def quat(axis, degrees):
+    half = np.radians(degrees)/2
+    return np.r_[np.sin(half)*np.asarray(axis, float)/np.linalg.norm(axis), np.cos(half)]
+
+
+def matrix(q):
+    x, y, z, w = q
+    return np.array([[1-2*(y*y+z*z), 2*(x*y-w*z), 2*(x*z+w*y)], [2*(x*y+w*z), 1-2*(x*x+z*z), 2*(y*z-w*x)],
+                     [2*(x*z-w*y), 2*(y*z+w*x), 1-2*(x*x+y*y)]])
+
+
+def deform(seed, turns):
+    """Скиннинг NumPy. turns: {кость: кватернион}; ведомые кости считаются по правилам."""
+    info, data, _ = seed
+    names = info["names"]
+    q = {n: np.array([0., 0, 0, 1]) for n in names}
+    q.update(turns)
+    for rule in info.get("rig_drive", []):
+        if rule["bone"] not in turns:
+            q[rule["bone"]] = levels.drive(rule, q[rule["source"]])[0]
+    R, T, rest = [], [], []
+    for i, parent in enumerate(info["parents"]):
+        r, t = matrix(q[names[i]]), data["rest"][i].astype(float)
+        rest.append(t if parent < 0 else rest[parent]+t)
+        R.append(r if parent < 0 else R[parent]@r)
+        T.append(t if parent < 0 else R[parent]@t+T[parent])
+    R, T, rest = map(np.array, (R, T, rest))
+    ids, w = data["joints"], data["weights"].astype(float)
+    p = np.einsum("vkij,vkj->vki", R[ids], data["p"].astype(float)[:, None]-rest[ids])+T[ids]
+    return (p*w[..., None]).sum(1), dict(zip(names, rest))
+
+
+class RigLevelTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.temp = tempfile.TemporaryDirectory()
+        root = Path(cls.temp.name)
+        cls.seed, cls.meta = {}, {}
+        for figure, level in (("woman", "core"), ("woman", "hands"), ("woman", None), ("man", None)):
+            source = root/f"{figure}-{level}"
+            source.mkdir()
+            _, meta = studio.References(figure, level).build(source, "hero", None)
+            cls.meta[figure, level] = meta
+            cls.seed[figure, level] = levels.read_seed(source/"base.gdseed")
+        cls.core_bytes = (root/"woman-core/base.gdseed").read_bytes()
+        again = root/"again"
+        again.mkdir()
+        studio.References("woman").build(again, "hero", None)
+        cls.default_bytes = (again/"base.gdseed").read_bytes()
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.temp.cleanup()
+
+    def test_core_is_untouched(self):
+        # References без уровня остаётся прежним путём; явный core обязан совпасть с ним побайтно.
+        self.assertEqual(self.core_bytes, self.default_bytes)
+        info, data, tracks = self.seed["woman", "core"]
+        self.assertEqual(tuple(info["names"]), schema.NAMES)
+        self.assertFalse({"rig_level", "rig_groups", "rig_drive", "landmarks_mm"} & set(info))
+        self.assertEqual((info["vertices"], info["triangles"], len(tracks)), (14001, 19368, 85))
+        rest = pair_rig.rest_pose()
+        world = {}
+        for name, at in zip(schema.NAMES, data["rest"].astype(float)):
+            world[name] = world.get(schema.PARENT[name], 0)+at
+        for name in ("Hips", "Head", "Arm.L", "Toe.R"):
+            np.testing.assert_allclose(world[name], rest[name]*info["scale"], atol=1e-6)
+
+    def test_order_parents_and_counts(self):
+        self.assertEqual(len(levels.names("core")), 32)
+        self.assertEqual(len(levels.names("hands")), 52)
+        self.assertEqual(len(levels.names("full", [])), 77)
+        self.assertEqual(len(levels.names("full")), 92)
+        for level in levels.CHOICES:
+            bones = levels.names(level)
+            self.assertEqual(bones[:32], schema.NAMES)
+            self.assertEqual(len(bones), len(set(bones)))
+        self.assertEqual(levels.names("full")[:52], levels.names("hands"))
+        parents = [pair_rig.JOINT.get(p, -1) for p in schema.PARENT.values()]
+        for key, (info, _, _) in self.seed.items():
+            with self.subTest(hero=key):
+                self.assertEqual(info["parents"][:32], parents)
+                self.assertTrue(all(p < i for i, p in enumerate(info["parents"])))
+
+    def test_weights(self):
+        for key, (info, data, _) in self.seed.items():
+            with self.subTest(hero=key):
+                w, ids = data["weights"].astype(float), data["joints"]
+                self.assertEqual(w.shape[1], 4)
+                np.testing.assert_allclose(w.sum(1), 1, atol=1e-6)
+                self.assertEqual(set(np.unique(ids[w > 0])), set(range(len(info["names"]))))
+
+    def test_old_clips_are_exact_and_new_tracks_follow_the_rule(self):
+        original = self.seed["woman", "core"][2]
+        info, _, tracks = self.seed["woman", None]
+        for key, keys in original.items():
+            np.testing.assert_array_equal(keys, tracks[key])
+        rules = {r["bone"]: r for r in info["rig_drive"]}
+        for key in set(tracks)-set(original):
+            clip, _, bone = key.split(".", 2)
+            source = tracks[f"{clip}.rotation.{rules[bone]['source']}"]
+            np.testing.assert_allclose(tracks[key][:, 1:], levels.drive(rules[bone], source[:, 1:]), atol=1e-6)
+        self.assertIn("Hand_Signal.rotation.Index2.L", tracks)
+
+    def test_rule_bends_only_toward_the_palm(self):
+        rules = {r["bone"]: r for r in self.seed["woman", None][0]["rig_drive"]}
+        for side in (".L", ".R"):
+            rule = rules["Index2"+side]
+            bent = levels.twist(levels.drive(rule, quat(rule["axis"], 60)), rule["axis"])[0]
+            back = levels.twist(levels.drive(rule, quat(rule["axis"], -30)), rule["axis"])[0]
+            self.assertGreater(bent, 60)
+            self.assertLessEqual(abs(back), 10)
+            self.assertAlmostEqual(float(levels.twist(levels.drive(rule, quat([1, 0, 0], 50)), rule["axis"])[0]),
+                                   0, delta=8)
+
+    def test_forearm_keeps_volume_in_a_right_angle_twist(self):
+        def thickness(key):
+            info, data, _ = self.seed["woman", key]
+            turned, rest = deform(self.seed["woman", key], {"Hand.R": quat([1, 0, 0], 90)})
+            a, b = rest["Forearm.R"][0], rest["Hand.R"][0]
+            p = data["p"].astype(float)
+            # Сама трубка кожи: без браслетов, уже запястья до среза кисти.
+            u = (p[:, 0]-a)/(b-a)
+            line = np.hypot(p[:, 1]-rest["Hand.R"][1], p[:, 2]-rest["Hand.R"][2])
+            sel = (u > .3) & (u < 1.02) & (line < .06)
+            now = np.hypot(turned[:, 1]-rest["Hand.R"][1], turned[:, 2]-rest["Hand.R"][2])
+            return float((now[sel]/line[sel]).min())
+        self.assertLess(thickness("core"), .80)
+        self.assertGreater(thickness(None), .90)
+
+    def test_fist_brings_finger_tips_to_the_palm(self):
+        def gap(key):
+            seed = self.seed["woman", key]
+            shape = levels.hand_shape("fist", ".R", level=key or "full")
+            rules = {r["bone"]: r for r in seed[0].get("rig_drive", [])}
+            turns = {}
+            for bone, (x, y, z) in shape.items():
+                q = quat([0, 1, 0], y), quat([1, 0, 0], x), quat([0, 0, 1], z)
+                turns[bone] = self._mul(self._mul(q[0], q[1]), q[2])
+            for bone in [b for b in turns if b in rules]:
+                base = levels.drive(rules[bone], turns.get(rules[bone]["source"], [0, 0, 0, 1]))[0]
+                turns[bone] = self._mul(base, turns[bone])
+            moved, rest = deform(seed, turns)
+            info, data, _ = seed
+            tip = info["names"].index("Middle3.R" if key != "core" else "Middle.R")
+            mine = ((data["joints"] == tip)*data["weights"]).sum(1) > .95
+            far = mine & (data["p"][:, 0] < data["p"][mine, 0].min()+.012)
+            return float(np.linalg.norm(moved[far].mean(0)-rest["Hand.R"]))
+        self.assertLess(gap(None), .078)
+        self.assertGreater(gap("core"), gap(None)+.015)
+
+    @staticmethod
+    def _mul(a, b):
+        x1, y1, z1, w1 = a
+        x2, y2, z2, w2 = b
+        return np.array([w1*x2+x1*w2+y1*z2-z1*y2, w1*y2-x1*z2+y1*w2+z1*x2,
+                         w1*z2+x1*y2-y1*x2+z1*w2, w1*w2-x1*x2-y1*y2-z1*z2])
+
+    def test_blink_closes_and_jaw_opens(self):
+        for figure in ("woman", "man"):
+            seed = self.seed[figure, None]
+            info, data, _ = seed
+            names, k = info["names"], info["scale"]
+            start = info["head_start"]
+            p = data["p"][start:start+info["face_count"]].astype(float)
+            turns = {b+s: quat([1, 0, 0], a) for s in schema.SIDES for b, a in (("LidUp", 40), ("LidLow", -12))}
+            closed = deform(seed, turns)[0][start:start+info["face_count"]]
+            w = np.zeros((len(p), len(names)))
+            np.put_along_axis(w, data["joints"][start:start+len(p)], data["weights"][start:start+len(p)], 1)
+            up, low = w[:, names.index("LidUp.L")], w[:, names.index("LidLow.L")]
+            with self.subTest(figure=figure):
+                # Край верхнего века опускается не меньше чем на 5 мм основы, нижнее чуть поднимается.
+                self.assertLess((closed[up > .4]-p[up > .4])[:, 1].min(), -.005*k)
+                self.assertGreater((closed[low > .5]-p[low > .5])[:, 1].max(), .0008*k)
+                opened = deform(seed, {"Jaw": quat([1, 0, 0], 18)})[0][start:start+len(p)]
+                jaw = w[:, names.index("Jaw")]+w[:, names.index("LipLow")]
+                self.assertLess((opened[jaw > .9]-p[jaw > .9])[:, 1].min(), -.02*k)
+                self.assertLess(np.abs(opened[jaw == 0]-p[jaw == 0]).max(), 1e-6)
+
+    def test_face_at_rest_matches_the_portrait_mesh(self):
+        a_info, a, _ = self.seed["woman", "core"]
+        b_info, b, _ = self.seed["woman", None]
+        for axis in range(3):
+            old = a["p"][a_info["head_start"]:, axis]
+            new = b["p"][b_info["head_start"]:, axis]
+            self.assertAlmostEqual(float(old.min()), float(new.min()), delta=.001)
+            self.assertAlmostEqual(float(old.max()), float(new.max()), delta=.001)
+        self.assertEqual(len(b_info["landmarks_mm"]), 3)
+
+    def test_default_picks_full_and_explains_lowering(self):
+        self.assertEqual(self.meta["woman", None]["rig_report"]["level"], "full")
+        self.assertEqual(self.meta["man", None]["rig_report"]["bones"], 77)
+        self.assertNotIn("rig_report", self.meta["woman", "core"])
+        with tempfile.TemporaryDirectory() as folder:
+            source = Path(folder)
+            spec = studio._kate_marks()
+            report, trunk, coat, skull, face = pair.sheet_geometry(
+                "hero", pair.KATE/"body.png", pair.KATE/"head.png", deepcopy(spec))
+        bare = [{k: v for k, v in p.items() if k != "grid"} for p in skull]
+        args = report["body_fit"], report["head_fit"], face, coat
+        skeleton, body, _, chosen = levels.choose(None, trunk, bare, *args)
+        self.assertEqual((chosen["level"], len(skeleton.names)), ("hands", 52))
+        self.assertIn("full", chosen["lowered"][0])
+        plain = [{k: v for k, v in p.items() if k != "tag"} for p in trunk]
+        skeleton, body, _, chosen = levels.choose(None, plain, bare, *args)
+        self.assertIsNone(skeleton)
+        self.assertIs(body, plain)
+        self.assertEqual((chosen["level"], len(chosen["lowered"])), ("core", 2))
+        with self.assertRaisesRegex(ValueError, "Риг full невозможен"):
+            levels.choose("full", plain, bare, *args)
+        with self.assertRaises(ValueError):
+            levels.choose("RIG-64", trunk, skull, *args)
+
+    def test_unknown_portrait_finds_the_irises(self):
+        import rig_face
+        book = json.loads(rig_face.EYES.read_text(encoding="utf8"))
+        spec = studio._kate_marks()
+        report, _, coat, skull, face = pair.sheet_geometry(
+            "hero", pair.KATE/"body.png", pair.KATE/"head.png", deepcopy(spec))
+        measured = rig_face.Marks(face, coat, rig_face.Grid(skull[0]).uv, rig_face.Grid(skull[0]))
+        with tempfile.TemporaryDirectory() as folder:
+            bare = Path(folder)/"eyes.json"
+            bare.write_text(json.dumps({"default": book["default"]}), encoding="utf8")
+            with patch.object(rig_face, "EYES", bare):
+                guess = rig_face.Marks(face, coat, rig_face.Grid(skull[0]).uv, rig_face.Grid(skull[0]))
+        np.testing.assert_allclose(guess.centre, measured.centre, atol=3)
+        self.assertAlmostEqual(guess.gap, measured.gap, delta=8)
+        self.assertIn("проверь", guess.source)
+
+    def test_cast_record_and_take_bones(self):
+        self.assertEqual(levels.record_names({}), schema.NAMES)
+        entry = dict(rig=dict(level="full", groups=levels.groups("full", [])))
+        self.assertEqual(len(levels.record_names(entry)), 77)
+        for broken in (dict(level="core", groups=[]), dict(level="hands", groups=[]), dict(level="full"), []):
+            with self.subTest(record=broken), self.assertRaises(ValueError):
+                levels.record_names(dict(rig=broken))
+
+    def test_hand_shapes(self):
+        for name in ("relaxed", "fist", "point", "pinch", "grip", "glass", "phone"):
+            right, left = (levels.hand_shape(name, s) for s in (".R", ".L"))
+            self.assertEqual({b[:-2] for b in right}, {b[:-2] for b in left})
+            for bone, (x, y, z) in right.items():
+                self.assertEqual(left[bone[:-2]+".L"], [x, -y, -z])
+            self.assertTrue(set(levels.hand_shape(name, ".R", level="core")) <= set(schema.NAMES))
+        thin, thick = (levels.hand_shape("grip", ".R", diameter_mm=d)["Index.R"][2] for d in (20, 80))
+        self.assertGreater(thin, thick+15)
+        with self.assertRaises(ValueError):
+            levels.hand_shape("wave", ".R")
+
+    def test_hand_asset_matches_the_schema(self):
+        with np.load(levels.HAND) as data:
+            joints, flex = data["joints"]*1000, data["flex"]
+        skeleton = levels.Skeleton("hands")
+        world = skeleton.world()
+        for i, finger in enumerate(schema.FINGERS):
+            for k, part in enumerate(("", "2", "3")):
+                at = (world[finger+part+".R"]-world["Hand.R"])*1000
+                np.testing.assert_allclose(at, joints[i, k], atol=.02)
+        for rule in skeleton.rules():
+            if rule["bone"].endswith("2.R"):
+                np.testing.assert_allclose(rule["axis"], flex[schema.FINGERS.index(rule["source"][:-2]), 0], atol=2e-3)
+
+    @unittest.skipUnless(os.getenv("GD_RIG_GODOT"), "GD_RIG_GODOT=1 собирает героя и проверяет rig.gd в Godot без окна")
+    def test_godot_runtime(self):
+        with tempfile.TemporaryDirectory() as folder:
+            project = Path(folder)/"hero"
+            run = [sys.executable, "-B", ROOT/"scripts/studio.py", project, "--figure", "woman", "--id", "hero"]
+            built = json.loads(subprocess.run(run, capture_output=True, text=True, encoding="utf8", check=True).stdout)
+            self.assertEqual(built["model"]["rig"]["level"], "full")
+            self.assertEqual(levels.audit(project, "hero")["bones"], built["model"]["bones"])
+            binary, _ = gd.engine()
+            log = subprocess.run([binary, "--headless", "--path", project, "--script",
+                                  ROOT/"tests/native/rig_runtime.gd", "--", "hero"],
+                                 capture_output=True, text=True, encoding="utf8", timeout=120).stdout
+            row = json.loads(log.split("RUNTIME_OK ", 1)[1].splitlines()[0])
+            for key in ("refresh_idempotent", "pose_repeat", "explicit_kept", "named_kept", "zero_amount", "python_gap_deg"):
+                self.assertLess(row[key], .2, key)
+            self.assertTrue(all(0 <= v < .2 for v in row["hands"].values()))
+            self.assertLess(row["mirror_mm"], .01)
+
+
+if __name__ == "__main__":
+    unittest.main()

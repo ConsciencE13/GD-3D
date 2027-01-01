@@ -11,6 +11,8 @@ import numpy as np
 import gd, cast, rig
 from timeline import need
 
+SCENE="Он уже сцена Godot: открой cast/ID/actor.tscn. На другую площадку его переносит gd.py cast --native"
+
 def compare(original, saved):
     left, right = dict(original),dict(saved)
     a,b=(np.asarray(data.pop("poses"),dtype=float) for data in (left,right))
@@ -33,6 +35,8 @@ def build(source,dest,*,folder=""):
     dest=dest.resolve()
     need(not dest.is_relative_to(cast.HOME),"Choose a path outside the skill")
     gd.empty_dir(dest)
+    if not source.exists() and (source.with_suffix("")/"actor.tscn").is_file():
+        cast.need_glb({source.stem:dict(ref="native")},[source.stem],SCENE)
     digest=rig.inspect(source)["sha256"]
     binary,version=gd.engine()
     with gd.publish_dir(dest.parent,".actor-") as tmp:
@@ -81,6 +85,7 @@ def gallery(project,dest):
     gd.empty_dir(dest)
     bank=cast.read(project/"cast.json")
     need(0<len(bank)<=48,"Choose a cast of 1 to 48 actors")
+    cast.need_glb(bank,bank,SCENE)
     actors=[dict(cast=cast.valid_id(name)) for name in bank]
     cast.verify(project,cast.references_for(bank,actors),actors)
     with gd.publish_dir(dest.parent,".gallery-") as tmp:

@@ -8,6 +8,7 @@ import sys
 from zipfile import ZipFile
 
 from probe import HERE, ROOT, cast, check_take, gd, need, transfer
+import rig_levels
 import rig_schema
 
 
@@ -65,9 +66,9 @@ def check(project, qa, expected_actor=None):
     profile = Path("cast") / actor / "profile.tres"
     with ZipFile(project / seed) as archive:
         info = json.loads(archive.read("info"))
-    names = list(rig_schema.NAMES)
-    parents = [names.index(name) if name is not None else -1 for name in rig_schema.PARENT.values()]
-    need(info["names"] == names and info["parents"] == parents, "Noncanonical RIG-32 hierarchy")
+    rig_levels.audit(project, actor)
+    names = list(rig_levels.record_names(bank[actor]))
+    need(info["names"] == names, "Noncanonical rig level hierarchy")
 
     qa.mkdir(parents=True, exist_ok=False)
     copy = qa / "copy"
@@ -84,7 +85,7 @@ def check(project, qa, expected_actor=None):
     baseline = actor_probe(copy, qa, binary, env, actor, "baseline")
     need(baseline["before"] == baseline["applied"], "Initial profile is not applied to the actor")
     audit = baseline["audit"]
-    need(audit["bones"] == audit["weighted"] == 32 and audit["shapes"] == 12
+    need(audit["bones"] == audit["weighted"] == len(names) and audit["shapes"] == 12
          and audit["clips"] == list(rig_schema.CLIPS), "Unexpected loaded actor resources")
     original = html_payload(copy / f"{actor}.html")
     document = {"format": "gd-3d-profile/1", "actor": actor, "seed_sha256": before_files[seed]}

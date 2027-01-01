@@ -1,11 +1,27 @@
-"""Check module ownership and version bumps against a local Git revision."""
+"""Check module ownership, build a .skill package and unpack it into a working copy."""
 import argparse
+import hashlib
+import io
 import json
 from pathlib import Path
+import re
+import shutil
 import subprocess
 import sys
+import tarfile
+import zipfile
 
-from route import ROOT, names, resolve
+from route import ROOT, missing, names, resolve
+
+# claude.ai refuses a skill ZIP with over 200 entries or a nested ZIP (an .npz is one).
+# The Skills API accepts up to 30 MB before compression.
+MAX_FILES, MAX_BYTES = 200, 30_000_000
+# The old catalogue and the two-sheet patrol example. No other route opens them.
+OMIT = ("assets/cast/mira.glb", "assets/cast/beach_girl.glb", "assets/cast/patrol.glb",
+        "assets/cast/vibeman.glb", "examples/body.png", "examples/head.png", "examples/duty.png")
+PAYLOAD = "payload.tar.xz"
+FOLDERS = ("agents", "assets", "examples", "modules", "recipes", "references", "schemas", "scripts", "tests")
+PAGES = ("SKILL.md", "README.md", "CONTEXT.md", "PLAN.md", "HANDOFF.md", "AGENTS.md", "CLAUDE.md", "VERSION", "requirements.txt")
 
 
 def owner(path, modules):
@@ -46,12 +62,92 @@ def verify_bumps(changed, old, modules):
                 raise ValueError(f"Bump modules/{key}.json above {old[key]['version']}")
 
 
+def sources():
+    """Shipped files, without caches and editor leftovers."""
+    yield from PAGES
+    for folder in FOLDERS:
+        for path in sorted((ROOT/folder).rglob("*")):
+            if (path.is_file() and not {".godot","__pycache__"}.intersection(path.parts)
+                    and path.suffix not in (".pyc",".uid",".import",".part")):
+                yield path.relative_to(ROOT).as_posix()
+
+
+def frontmatter():
+    text = (ROOT/"SKILL.md").read_text("utf-8")
+    head = re.match(r'---\nname: ([a-z0-9-]{1,64})\ndescription: "([^"<>\n]{1,1024})"\n---\n', text)
+    if not head:
+        raise ValueError("SKILL.md: expected name and a quoted description up to 1024 characters without angle brackets")
+    return head.groups()
+
+
+def pack(out):
+    """Small assets, examples and tests travel in one tar. Manuals and scripts stay readable."""
+    out = Path(out).resolve()
+    if out.exists() or out.is_relative_to(ROOT):
+        raise ValueError(f"Нужен новый файл вне репозитория: {out}")
+    release()
+    name = frontmatter()[0]
+    if (ROOT/PAYLOAD).exists():
+        raise ValueError("Собирай пакет из репозитория или рабочей копии")
+    everything = list(sources())
+    data = {key: (ROOT/key).read_bytes() for key in everything if key not in OMIT}
+    inner = [key for key in data if key.split("/")[0] in ("agents","assets","examples","tests")
+             and len(data[key]) < 400_000]
+    record = dict(version=data["VERSION"].decode().strip(), omitted=sorted(OMIT),
+                  files={key: hashlib.sha256(raw).hexdigest() for key,raw in data.items()})
+    stream = io.BytesIO()
+    with tarfile.open(fileobj=stream, mode="w:xz") as tar:
+        for key in inner:
+            item = tarfile.TarInfo(key)
+            item.size = len(data[key])
+            item.mtime = 1767225600  # ZIP, and so gd.py pack, rejects dates before 1980.
+            tar.addfile(item, io.BytesIO(data[key]))
+    outer = {key: raw for key,raw in data.items() if key not in inner}
+    outer[PAYLOAD] = stream.getvalue()
+    outer["PACK.json"] = (json.dumps(record, indent=1)+"\n").encode()
+    size = sum(map(len, outer.values()))
+    if len(outer) > MAX_FILES or size > MAX_BYTES:
+        raise ValueError(f"Пакет не примут: файлов {len(outer)} из {MAX_FILES}, байт {size} из {MAX_BYTES}")
+    if nested := [key for key,raw in outer.items() if raw[:4] == b"PK\3\4"]:
+        raise ValueError(f"Вложенный ZIP не примут: {nested}")
+    out.parent.mkdir(parents=True, exist_ok=True)
+    with zipfile.ZipFile(out, "x", zipfile.ZIP_DEFLATED, compresslevel=9) as archive:
+        for key in sorted(outer):
+            archive.writestr(f"{name}/{key}", outer[key])
+    return dict(package=str(out), files=len(outer), packed_inside=len(inner), bytes=out.stat().st_size,
+                unpacked_bytes=size, omitted=sorted(OMIT))
+
+
+def setup(dest):
+    """Create a writable working copy. The installed skill may be read-only."""
+    dest = Path(dest).resolve()
+    if dest.exists() or dest.is_relative_to(ROOT):
+        raise ValueError(f"Нужна новая папка вне навыка: {dest}")
+    record = ROOT/"PACK.json"
+    expected = json.loads(record.read_text("utf-8"))["files"] if record.is_file() else {}
+    bundled = (ROOT/PAYLOAD).is_file()
+    for key in [*([] if bundled else sources()), *(key for key in expected if bundled and (ROOT/key).is_file())]:
+        (dest/key).parent.mkdir(parents=True, exist_ok=True)
+        # copyfile drops the read-only mode of an installed skill.
+        shutil.copyfile(ROOT/key, dest/key)
+    if record.is_file():
+        shutil.copyfile(record, dest/record.name)
+    if bundled:
+        with tarfile.open(ROOT/PAYLOAD) as tar:
+            tar.extractall(dest, filter="data")
+    damaged = [key for key,digest in expected.items() if not (dest/key).is_file()
+               or hashlib.sha256((dest/key).read_bytes()).hexdigest() != digest]
+    if bundled and damaged:
+        shutil.rmtree(dest)
+        raise ValueError(f"Пакет повреждён: {damaged[:5]}")
+    return dict(workspace=str(dest), files=sum(p.is_file() for p in dest.rglob("*")))
+
+
 def release(since=None):
     modules = resolve(names())
     for name, row in modules.items():
-        for pattern in row["owns"]:
-            if not any(p.is_file() for p in ROOT.glob(pattern)):
-                raise ValueError(f"{name}: missing {pattern}")
+        if absent := missing(row):
+            raise ValueError(f"{name}: missing {', '.join(absent)}")
     for folder in ("assets","scripts","modules","schemas","references","tests","recipes","examples","agents"):
         for path in (ROOT/folder).rglob("*"):
             if (path.is_file() and not {".godot","__pycache__"}.intersection(path.parts)
@@ -79,8 +175,13 @@ def release(since=None):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--since", help="Git baseline, e.g. HEAD for uncommitted edits")
+    job = parser.add_mutually_exclusive_group()
+    job.add_argument("--since", help="Git baseline, e.g. HEAD for uncommitted edits")
+    job.add_argument("--pack", metavar="FILE.skill", help="Собрать пакет для Claude")
+    job.add_argument("--setup", metavar="DIR", help="Создать рабочую копию навыка с правом записи")
+    args = parser.parse_args()
     try:
-        print(json.dumps(release(parser.parse_args().since), indent=2))
-    except (ValueError, KeyError, OSError, subprocess.CalledProcessError) as exc:
+        result = pack(args.pack) if args.pack else setup(args.setup) if args.setup else release(args.since)
+        print(json.dumps(result, indent=2, ensure_ascii=False))
+    except (ValueError, KeyError, OSError, tarfile.TarError, subprocess.CalledProcessError) as exc:
         sys.exit(f"release: {exc}")

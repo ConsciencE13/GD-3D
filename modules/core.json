@@ -1,11 +1,10 @@
 {
-  "version": "1.5.0",
+  "version": "1.7.0",
   "goal": "Вход, выбор модулей и совместимость",
   "requires": {},
   "owns": [
     "VERSION",
     "SKILL.md",
-    "agents/openai.yaml",
     "references/team.md",
     "scripts/route.py",
     "scripts/doctor.py",
@@ -14,7 +13,9 @@
     "tests/test_modules.py",
     "tests/smoke.py",
     "AGENTS.md",
-    "CLAUDE.md"
+    "CLAUDE.md",
+    "CONTEXT.md",
+    "PLAN.md"
   ],
   "match": []
 }

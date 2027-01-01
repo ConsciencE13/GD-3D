@@ -15,8 +15,9 @@ import site
 import subprocess
 import sys
 import tempfile
+import time
 sys.dont_write_bytecode=True
-from cast import HOME, PRODUCT, REFS, references_for, add_actor, catalog, read, verify, write
+from cast import HOME, VERSION, REFS, references_for, add_actor, add_native, catalog, read, verify, write
 from timeline import board, need, review, validate
 
 TEMPLATE=HOME/"assets"/"template"
@@ -64,7 +65,23 @@ def _spawn(cmd,**kwargs):
     finally:
         kernel.SetErrorMode(old)
 
-def run(cmd,root,timeout=90,env=None):
+def _finish(p,timeout,progress):
+    """Общий лимит, а при счётчике кадров — лимит тишины после последнего готового кадра."""
+    if progress is None:
+        return p.communicate(timeout=timeout)
+    done,since=progress(),time.monotonic()
+    while True:
+        try:
+            return p.communicate(timeout=min(1,timeout/4))
+        except subprocess.TimeoutExpired:
+            current=progress()
+            if current!=done:
+                done,since=current,time.monotonic()
+            elif time.monotonic()-since>timeout:
+                raise ValueError(f"Godot PID {p.pid} остановлен: нет нового кадра {timeout:g} с, готово {done}. "
+                                 "На медленной машине задай больше секунд в GDPSX_STALL") from None
+
+def run(cmd,root,timeout=90,env=None,progress=None):
     kwargs={}
     if WIN:
         si=subprocess.STARTUPINFO()
@@ -74,8 +91,8 @@ def run(cmd,root,timeout=90,env=None):
     with _spawn([str(x) for x in cmd],cwd=root,env=env,stdout=subprocess.PIPE,stderr=subprocess.PIPE,
                 encoding="utf-8",errors="replace",**kwargs) as p:
         try:
-            stdout,stderr=p.communicate(timeout=timeout)
-        except subprocess.TimeoutExpired:
+            stdout,stderr=_finish(p,timeout,progress)
+        except (subprocess.TimeoutExpired,ValueError):
             p.kill()
             p.communicate()
             raise
@@ -117,10 +134,10 @@ def open_project(project):
 
 
 def find_binary():
-    binary=os.getenv("GODOT4")
+    binary=os.getenv("GODOT4") or os.getenv("GODOT")
     portable=Path(os.getenv("LOCALAPPDATA") or ".")/"Programs/Godot/4.6.3/Godot_v4.6.3-stable_win64_console.exe"
     binary=binary or (str(portable) if portable.is_file() else None) or shutil.which("godot4") or shutil.which("godot")
-    need(binary,"Set GODOT4 to the Godot 4 console executable")
+    need(binary,"Set GODOT4 (or GODOT) to the Godot 4 console executable")
     return binary
 
 def check_version(version):
@@ -144,7 +161,7 @@ def empty_dir(p):
 @contextmanager
 def publish_dir(parent,prefix):
     # On Windows Python 3.13 mkdtemp applies an owner-only ACL that survives
-    # rename. Inherit project permissions so the editor and Codex can share it.
+    # rename. Inherit project permissions so the editor and the agent can share it.
     parent=parent.resolve()
     tmp=parent/(prefix+uuid4().hex)
     tmp.mkdir(mode=0o777 if WIN else 0o700)
@@ -274,7 +291,17 @@ def render_stage(args,p,s,count):
             driver=os.getenv("GDPSX_DRIVER","opengl3_angle" if WIN else "opengl3")
             cmd+=["--rendering-driver",driver]
         env=profile_env(tmp)
-        log=run(cmd+["--","--gd-job",job.as_posix()],p,timeout=100+3*len(times),env=env)
+        limit,progress=100+3*len(times),None
+        if mode!="check":
+            # Долгий рендер допустим, пока кадры идут. Первый кадр ждёт ещё и шейдеры.
+            limit=float(os.getenv("GDPSX_STALL") or 180)
+            need(limit>0,"GDPSX_STALL: нужно положительное число секунд")
+            movie=tmp/"movie.rgb"
+            def progress():
+                if mode=="render":
+                    return movie.stat().st_size//(w*h*3) if movie.exists() else 0
+                return sum(1 for _ in tmp.glob("[0-9]*.png"))
+        log=run(cmd+["--","--gd-job",job.as_posix()],p,timeout=limit,env=env,progress=progress)
         # Windows restricted tokens may not expose the OS certificate store.
         # This project uses embedded GLBs and local files for all three offline jobs.
         note="ERROR: Failed to read the root certificate store."
@@ -288,7 +315,8 @@ def render_stage(args,p,s,count):
         check_version(version)
         if args.take:
             need(rows.get("take")==args.take,"Godot did not open the selected take")
-        notices=review(s,rows["frames"],times)
+        from expression import stale
+        notices=review(s,rows["frames"],times)+stale(p)
         if note in log:
             notices.append("Offline Godot job: Windows certificate store unavailable")
         result=dict(engine=version,gpu=rows["gpu"],frames=len(times),shots=len(s["shots"]),
@@ -321,8 +349,8 @@ def render_stage(args,p,s,count):
         return result
 
 def parser():
-    ap=argparse.ArgumentParser(description=PRODUCT+" · "+__doc__)
-    ap.add_argument("--version",action="version",version=PRODUCT)
+    ap=argparse.ArgumentParser(description=f"GD-3D {VERSION} · {__doc__}")
+    ap.add_argument("--version",action="version",version="GD-3D "+VERSION)
     sub=ap.add_subparsers(dest="command",required=True)
     pack=sub.add_parser("pack",help="Create and verify a portable project ZIP")
     pack.add_argument("project",type=Path)
@@ -355,8 +383,10 @@ def parser():
             c.add_argument("--ref",choices=REFS,help="Optional lead. Omit to create scenery alone.")
             c.add_argument("--set",choices=["empty","fir_bay","headland","marea","studio","studio5"],default="empty")
         if mode=="cast":
-            c.add_argument("alias")
+            c.add_argument("alias",nargs="?",help="New cast ID. --native keeps the ID of the source project")
             group=c.add_mutually_exclusive_group(required=True)
+            group.add_argument("--native",nargs=2,metavar=("PROJECT","ID"),
+                               help="Copy a verified native actor from another GD-3D project")
             group.add_argument("--ref",choices=REFS)
             group.add_argument("--model",type=Path,help="Own embedded RIG-32 GLB with the five standard clips")
         if mode in ("check","stills","render"):
@@ -426,6 +456,12 @@ def main():
         return init_project(p,a,catalog() if a.ref or a.set=="studio5" else {})
     need((p/"project.godot").is_file() and (p/"take.json").is_file(),"Missing GD-3D project")
     if a.command=="cast":
+        if a.native:
+            source,key=Path(a.native[0]).resolve(strict=True),a.native[1]
+            need(a.alias in (None,key),f"Нативный актёр переносится только под своим ID {key}: к нему привязан атлас "
+                                       "внутри mesh.res. Роль в дубле назови как угодно")
+            return add_native(p,source,key)
+        need(a.alias,"Укажи новый ID актёра: gd.py cast PROJECT ID")
         return add_actor(p,a.alias,a.ref,catalog() if a.ref else {},a.model)
     s=read(take_path(p,a.take))
     count=validate(s,p)

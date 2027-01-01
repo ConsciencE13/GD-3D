@@ -1,5 +1,5 @@
 {
-  "version": "1.4.0",
+  "version": "1.6.0",
   "goal": "Скелет, веса, кисти, пальцы, клипы и перенос",
   "requires": {},
   "owns": [
@@ -17,7 +17,13 @@
     "assets/template/keys.gd",
     "tests/test_pair_rig.py",
     "tests/test_rig_contract.py",
-    "tests/test_rig_edit.py"
+    "tests/test_rig_edit.py",
+    "assets/rig/*",
+    "scripts/rig_levels.py",
+    "assets/template/drive.gd",
+    "assets/template/hands.json",
+    "references/rig_levels.md",
+    "tests/test_rig_levels.py"
   ],
   "match": [
     "unpack_actor|персонаж.*tscn|без glb|вместо glb|уйти (от|из) glb",
@@ -36,6 +42,7 @@
     "\\bкости\\b",
     "ладон",
     "запяст",
-    "фаланг"
+    "фаланг",
+    "\\bрук(а|и|у|е|ой|ам|ах|ами)?\\b"
   ]
 }

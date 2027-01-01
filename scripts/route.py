@@ -11,6 +11,20 @@ NAME = re.compile(r"[a-z][a-z0-9_-]*")
 SEMVER = re.compile(r"(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)")
 
 
+def omitted():
+    """Large presets left out of a .skill build. A Git checkout has no PACK.json."""
+    record = ROOT / "PACK.json"
+    return json.loads(record.read_text("utf-8"))["omitted"] if record.is_file() else []
+
+
+def missing(row):
+    if (ROOT / "payload.tar.xz").is_file():
+        raise ValueError("Это установленный пакет. Сначала создай рабочую копию: release.py --setup НОВАЯ_ПАПКА")
+    left_out = omitted()
+    return [p for p in row["owns"] if not any(f.is_file() for f in ROOT.glob(p))
+            and not any(Path(name).match(p) for name in left_out)]
+
+
 def names():
     return sorted(path.stem for path in MODULES.glob("*.json"))
 
@@ -82,8 +96,6 @@ def suggest(task):
             continue
         if any(re.search(pattern, text) for pattern in patterns):
             matched.append(name)
-    if not matched:
-        raise ValueError("No clear route. Choose explicit modules from route.py")
     return matched
 
 
@@ -102,6 +114,8 @@ def main():
     if args.task and args.modules:
         parser.error("Choose explicit IDs or --task")
     requested = suggest(args.task) if args.task else args.modules
+    if args.task and not requested:
+        print("route: Маршрут по словам не найден. Выбери модули из списка: route.py ID ID", file=sys.stderr)
     if args.check:
         if not requested:
             parser.error("Choose modules to check, or use doctor.py --all")

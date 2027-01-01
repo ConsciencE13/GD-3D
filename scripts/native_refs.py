@@ -51,6 +51,8 @@ class References:
     head: Path
     photos: tuple[Path, ...] = ()
 
+    rig: str | None = "core"
+
     def build(self, source, alias, spec):
         need(len(self.photos) <= 4, "Use at most four --photo images")
         entries = [snapshot(source, self.body, "body"), snapshot(source, self.head, "head")]
@@ -75,7 +77,7 @@ class References:
         if matched and fit["body"].get("cut")=="dress":
             finish_portrait(trunk,coat,face,head)
         meta = native.write_geometry(source / "base.gdseed", spec, trunk, coat,
-                                     report["body_fit"], skull, face, report["head_fit"])
+                                     report["body_fit"], skull, face, report["head_fit"], rig_level=self.rig)
         return spec, meta
 
 
@@ -154,12 +156,14 @@ def main(argv=None):
     parser.add_argument("--photo", action="append", type=Path, default=[],
                         help="Optional visual comparison only, repeat up to four times")
     parser.add_argument("--marks", type=Path, help="Override calibration with two-sheet marks JSON")
+    parser.add_argument("--rig", choices=("core", "hands", "full"),
+                        help="Уровень рига. Без ключа: из --marks, иначе лучший возможный")
     args = parser.parse_args(argv)
     spec = None
     if args.marks is not None:
         spec = cast.read(args.marks)
         need(isinstance(spec, dict), "Expected marks JSON object")
-    refs = References(args.body, args.head, tuple(args.photo))
+    refs = References(args.body, args.head, tuple(args.photo), args.rig or (spec or {}).get("rig"))
     return native.create(args.project.resolve(), args.actor_id, spec, references=refs)
 
 

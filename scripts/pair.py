@@ -1,13 +1,14 @@
 """Independent two-sheet build for GD-PSX. No reference model is loaded."""
 from __future__ import annotations
 import hashlib
+import io
 import json
 from pathlib import Path
 import shutil
 
 import numpy as np
 from PIL import Image, ImageOps
-from cast import HOME, PRODUCT, PRODUCT_VERSION, inspect, read, sha, valid_id, write, cast_lock
+from cast import HOME, PRODUCT, PRODUCT_VERSION, inspect, load_glb, read, sha, valid_id, write, cast_lock
 from timeline import need, number, validate
 from pair_body import build_body
 from pair_head import build_head
@@ -26,6 +27,50 @@ def verify_kate():
          and all(report[k]['input_sha256']==expected[k+'.png'] for k in ('body','head')),
          'Kate source or model mismatch')
     return report
+
+# Platform math libraries (ucrt, glibc with or without FMA) differ in the last
+# bits, and zlib builds compress the same atlas differently. Accept rounding
+# noise only: 1 um in position, never another topology, UV layout, rig or pixel.
+TOLERANCE=dict(POSITION=1e-6,NORMAL=1e-4,TEXCOORD_0=1e-6,COLOR_0=1e-5,WEIGHTS_0=1e-5)
+
+def compare_models(built,reference):
+    """Measure a rebuilt GLB against its hash-verified reference. Raise on real drift."""
+    def unpack(path):
+        doc,buf,digest=load_glb(path)
+        def array(i):
+            a=doc['accessors'][i]
+            view=doc['bufferViews'][a['bufferView']]
+            width={'SCALAR':1,'VEC2':2,'VEC3':3,'VEC4':4,'MAT4':16}[a['type']]
+            kind={5121:'u1',5123:'<u2',5125:'<u4',5126:'<f4'}[a['componentType']]
+            need('byteStride' not in view,'Expected packed GLB arrays')
+            return np.frombuffer(buf,kind,a['count']*width,view.get('byteOffset',0)+a.get('byteOffset',0)).reshape(-1,width)
+        need(len(doc['meshes'])==1 and len(doc['meshes'][0]['primitives'])==1 and len(doc['images'])==1,'Expected one pair mesh')
+        primitive=doc['meshes'][0]['primitives'][0]
+        view=doc['bufferViews'][doc['images'][0]['bufferView']]
+        with Image.open(io.BytesIO(buf[view.get('byteOffset',0):][:view['byteLength']])) as im:
+            pixels=np.asarray(im.convert('RGB'))
+        # Buffer layout follows the PNG length. Names follow the chosen ID.
+        nodes=[{k:v for k,v in n.items() if k!='name'} if 'mesh' in n else n for n in doc['nodes']]
+        scene={k:doc.get(k) for k in ('asset','skins','animations','materials','textures','samplers','extensionsUsed')}
+        return doc,array,primitive,pixels,dict(scene,nodes=nodes,extras={k:v for k,v in doc['extras'].items() if k!='id'}),digest
+    a,a_array,a_mesh,a_pixels,a_scene,a_sha=unpack(built)
+    b,b_array,b_mesh,b_pixels,b_scene,b_sha=unpack(reference)
+    if a_sha==b_sha: return dict(mode='bytes')
+    lost=[k for k in b_scene if a_scene[k]!=b_scene[k]]
+    need(not lost and a_mesh==b_mesh and len(a['accessors'])==len(b['accessors']),
+         'Kate mesh, atlas or rig drift: GLB structure '+', '.join(lost))
+    need(a_pixels.shape==b_pixels.shape and np.array_equal(a_pixels,b_pixels),'Kate mesh, atlas or rig drift: atlas pixels')
+    names={i:k for k,i in b_mesh['attributes'].items()}
+    worst={}
+    for i in range(len(b['accessors'])):
+        x,y=a_array(i),b_array(i)
+        name=names.get(i,f'accessor {i}')
+        need(x.shape==y.shape and x.dtype==y.dtype,f'Kate mesh, atlas or rig drift: {name} layout')
+        gap=float(np.max(abs(x.astype(float)-y),initial=0))
+        limit=TOLERANCE.get(name,0)
+        need(gap<=limit,f'Kate mesh, atlas or rig drift: {name} differs by {gap:.3g}, limit {limit:g}')
+        if name in TOLERANCE: worst[name]=gap
+    return dict(mode='tolerance',max_difference=worst)
 
 def kate_inputs(body,head):
     return (Path(body).resolve()==(KATE/'body.png').resolve() and
@@ -394,10 +439,12 @@ def create(project,actor_id,body,head,spec,add=False,*,side=None,view_options=No
         else:
             entry,report=_build(root,actor_id,body,head,spec,views)
         if original:
-            need(all(report[k]==original[k] for k in ('body','head')) and
-                 report['rig_sha256']==original['rig_sha256'], 'Kate mesh, atlas or rig drift')
-            if actor_id=='kate':
-                need(report['model']['sha256']==original['model']['sha256'], 'Kate GLB drift')
+            # Hashes cover 64-bit weights and signs of near-zero sums, so they only
+            # match on the platform of the reference. Measure the exported model.
+            proof=lambda r:[{q:v for q,v in r[k].items() if q!='mesh_atlas_sha256'} for k in ('body','head')]
+            need(proof(report)==proof(original) and report['rig_sha256']==original['rig_sha256'],
+                 'Kate mesh, atlas or rig drift')
+            matched=compare_models(root/'cast'/(actor_id+'.glb'),KATE/'kate.glb')
 
         if add:
             with cast_lock(project):
@@ -436,4 +483,5 @@ def create(project,actor_id,body,head,spec,add=False,*,side=None,view_options=No
             root.rename(project)
     return dict(project=str(project),id=actor_id,glb=str(project/'cast'/(actor_id+'.glb')),
                 report=str(project/'pair'/actor_id/'report.json'),body=report['body']['mesh_atlas_sha256'],
-                head=report['head']['mesh_atlas_sha256'],model=report['model'])
+                head=report['head']['mesh_atlas_sha256'],model=report['model'],
+                **({'reference_match':matched} if original else {}))

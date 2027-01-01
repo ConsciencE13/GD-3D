@@ -1,0 +1,15 @@
+{
+  "phrase": {"font": "bold", "size": 0.034, "color": "#ffffff", "outline": 0.0036, "outline_color": "#000000",
+    "y": 0.72, "width": 0.84, "line": 1.12, "mode": "phrase", "enter": "none", "key": {"color": "#ffd83d", "scale": 1.0}},
+  "yellow": {"base": "phrase", "color": "#ffe14a", "y": 0.73, "key": {"color": "#ffe14a", "scale": 1.0, "upper": true}},
+  "pop": {"base": "phrase", "size": 0.040, "outline": 0.0046, "y": 0.63, "enter": "pop", "from": 0.8, "enter_ms": 70,
+    "key": {"color": "#ffd83d", "scale": 1.28}},
+  "hit": {"base": "phrase", "size": 0.027, "outline": 0.0050, "outline_color": "#2a130b", "shadow": [0, 0.0035], "y": 0.75,
+    "upper": true, "line": 1.0, "enter": "pop", "from": 0.86, "tilt": -3, "enter_ms": 100,
+    "key": {"color": "#ffc23c", "scale": 1.42, "own_line": true}},
+  "words": {"base": "phrase", "size": 0.036, "outline": 0, "shadow": [0, 0.0015], "mode": "word", "enter": "blur", "enter_ms": 170,
+    "said": 0.45, "wait": 0, "key": {"color": "#ffffff", "scale": 1.12, "font": "serif", "box": "#d97757"}},
+  "pixel": {"base": "phrase", "font": "pixel", "size": 0.019, "outline": 0.0024, "line": 1.45, "outline_style": "square", "y": 0.77},
+  "headline": {"base": "phrase", "size": 0.036, "y": 0.17, "width": 0.80, "layer": "title"},
+  "pixel_title": {"base": "pixel", "size": 0.025, "y": 0.26, "width": 0.80, "layer": "title"}
+}

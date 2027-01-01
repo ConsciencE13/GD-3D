@@ -5,6 +5,7 @@ const CLIPS := [&"Stand", &"Walk_In_Place", &"Head_Turn", &"Hand_Signal", &"Jump
 const MANUAL := AnimationMixer.ANIMATION_CALLBACK_MODE_PROCESS_MANUAL
 const IMPORT_FPS := 120.0
 const Keys := preload("res://keys.gd")
+const Drive := preload("res://drive.gd")
 
 var skeleton: Skeleton3D
 var model: Node3D
@@ -15,6 +16,12 @@ var _source := AnimationNodeAnimation.new()
 var _clips: Array[Dictionary] = []
 var _gestures: Dictionary = {}
 var _previous: Array[Transform3D] = []
+var _rules: Array[Dictionary] = []
+var _driven := {}
+var _follow := 1.0
+var _extra := {}      # добавочный поворот ведомой кости: жест дубля или форма кисти
+var _written := {}    # что записал сам риг; отличие означает внешнюю правку
+var _base := {}       # поза кистей после pose(), от неё считается hand_pose()
 
 
 func setup(path: String, actor: Dictionary) -> String:
@@ -39,8 +46,12 @@ func setup(path: String, actor: Dictionary) -> String:
 	if rigs.size() != 1 or players.size() != 1:
 		return "Expected one Skeleton3D and one AnimationPlayer in %s" % path
 	skeleton = rigs[0]
-	if skeleton.get_bone_count() != 32:
+	if skeleton.get_bone_count() != int(skeleton.get_meta(&"rig_bones", 32)):
 		return "Expected 32 bones in %s" % path
+	_rules = Drive.rules(skeleton)
+	_follow = float(actor.get("rig_follow", 1.0))
+	for rule in _rules:
+		_driven[rule.bone] = true
 	var player: AnimationPlayer = players[0]
 	if player.get_animation_list().size() != CLIPS.size():
 		return "Expected five RIG-32 clips in %s" % path
@@ -141,6 +152,7 @@ func _sample(event: Dictionary, t: float) -> void:
 
 
 func pose(t: float) -> void:
+	_time = t
 	# Find the oldest clip that still contributes, including overlapping fades.
 	var last := _clips.size() - 1
 	while last > 0 and t < _clips[last].at:
@@ -161,10 +173,97 @@ func pose(t: float) -> void:
 		for joint in _previous.size():
 			var current := skeleton.get_bone_pose(joint)
 			skeleton.set_bone_pose(joint, _previous[joint].interpolate_with(current, weight))
+	_extra = {}
 	for joint in _gestures:
+		if _driven.has(joint):
+			_extra[joint] = _gesture(_gestures[joint], t)
+			continue
 		var base := skeleton.get_bone_pose_rotation(joint)
 		var delta := _gesture(_gestures[joint], t)
 		skeleton.set_bone_pose_rotation(joint, (base * delta).normalized())
+	# Фаланги и скручивание следуют старым костям уже с учётом жеста.
+	_written.clear()
+	refresh_derived()
+	for joint in _hand_bones():
+		_base[joint] = skeleton.get_bone_pose_rotation(joint)
+
+
+## Пересчитать фаланги, скручивание и веки после внешней правки костей или IK.
+## Можно вызывать сколько угодно раз. Ведомая кость, которую после pose() изменили снаружи,
+## остаётся как есть. Имена в keep тоже не трогаются, даже если совпали с прежним значением.
+func refresh_derived(keep: Array = []) -> void:
+	for rule in _rules:
+		var i: int = rule.bone
+		var now := skeleton.get_bone_pose_rotation(i)
+		if keep.has(skeleton.get_bone_name(i)) or (_written.has(i) and not _same(now, _written[i])):
+			continue
+		var q := Drive.value(rule, skeleton.get_bone_pose_rotation(rule.source), _follow)
+		if _extra.has(i):
+			q = (q * _extra[i]).normalized()
+		skeleton.set_bone_pose_rotation(i, q)
+		_written[i] = skeleton.get_bone_pose_rotation(i)
+
+
+static func _same(a: Quaternion, b: Quaternion) -> bool:
+	return absf(a.dot(b)) > 1.0 - 1e-7
+
+
+func _hand_bones(side := "") -> Array[int]:
+	var out: Array[int] = []
+	for s in ([".R", ".L"] if side == "" else [side]):
+		for finger in Drive.FINGERS:
+			for k in ["", "2", "3"]:
+				var i := skeleton.find_bone(finger + k + s)
+				if i >= 0:
+					out.append(i)
+	return out
+
+
+## Именованная форма кисти: relaxed, fist, point, pinch, grip, glass, phone.
+## side "L" или "R". amount 0 оставляет позу клипа, 1 ставит форму целиком. diameter в метрах для grip.
+## Вызывай после pose(). Повторный вызов с теми же числами даёт ту же позу. false при неизвестном имени.
+func hand_pose(side: String, shape: String, amount := 1.0, diameter := 0.04) -> bool:
+	var s := "." + side.trim_prefix(".")
+	var size := hand_size(side)
+	var form := Drive.hand(shape, diameter / maxf(size, 1e-6) * 1000.0)
+	if form.is_empty() or not s in [".L", ".R"]:
+		push_error("Нет формы кисти %s или стороны %s" % [shape, side])
+		return false
+	amount = clampf(amount, 0.0, 1.0)
+	for i in _hand_bones(s):
+		var name := skeleton.get_bone_name(i).trim_suffix(s)
+		var goal := Drive.euler(form.bones.get(name, [0, 0, 0]), s)
+		if _driven.has(i):
+			var gesture: Quaternion = _gesture_of(i)
+			_extra[i] = gesture.slerp(goal, amount)
+			_written.erase(i)
+		else:
+			skeleton.set_bone_pose_rotation(i, (_base.get(i, Quaternion.IDENTITY) as Quaternion).slerp(goal, amount))
+	refresh_derived()
+	return true
+
+
+var _time := 0.0
+
+func _gesture_of(i: int) -> Quaternion:
+	return _gesture(_gestures[i], _time) if _gestures.has(i) else Quaternion.IDENTITY
+
+
+## Во сколько раз кисть актёра больше эталонной (длина 180 мм), без масштаба узла.
+func hand_size(side: String) -> float:
+	var s := "." + side.trim_prefix(".")
+	var i := skeleton.find_bone("Middle" + s)
+	return skeleton.get_bone_rest(i).origin.length() / (0.0873 if _rules.size() > 0 else 0.0908)
+
+
+## Куда поставить предмет относительно кости Hand: центр в метрах, ось предмета по Z.
+## Для grip передай тот же diameter. У форм без предмета возвращает точку между подушечками или центр ладони.
+func hand_object(side: String, shape: String, diameter := 0.04) -> Transform3D:
+	var s := "." + side.trim_prefix(".")
+	var size := hand_size(side)
+	var form := Drive.hand(shape, diameter / maxf(size, 1e-6) * 1000.0)
+	var at: Array = form.get("at", [-70, -28, 0])
+	return Transform3D(Basis.IDENTITY, Vector3(at[0] * (1.0 if s == ".R" else -1.0), at[1], at[2]) * size * 0.001)
 
 
 func _gesture(keys: Array[Dictionary], t: float) -> Quaternion:
