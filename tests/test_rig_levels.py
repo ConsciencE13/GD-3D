@@ -396,6 +396,10 @@ class GraspSave(unittest.TestCase):
         self.assertEqual(self.book.read_bytes(), before)
         self.assertEqual([p.name for p in self.project.iterdir()], ["hands.json"])
 
+    def test_replace_without_save_is_named(self):
+        with self.assertRaisesRegex(ValueError, "--replace"):
+            self.call("--out", self.project/"shape.json", "--replace")
+
     def test_names_are_checked_before_the_long_solve(self):
         with patch.object(rig_grasp, "solve", side_effect=AssertionError("solve")), \
              patch.object(sys, "argv", ["rig_grasp.py", "phone", "--box", "70", "10", "146", "--save", str(self.project)]), \

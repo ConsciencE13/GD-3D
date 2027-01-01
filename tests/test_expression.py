@@ -187,6 +187,17 @@ class StudioFace(unittest.TestCase):
             score = dict(version=1, roles=dict(lead=dict(profile=spec, beats=[dict(frame=0, pose="warm")])))
             return ex.compile_score(project, score)["roles"]["lead"]["profile"]
 
+    def test_audio_only_fields_are_not_ignored(self):
+        with TemporaryDirectory() as d:
+            project = Path(d)
+            dump(project/"take.json", dict(fps=10, duration=1, width=720, height=1280, shots=[dict(at=0)],
+                                           actors=[dict(id="lead", cast="lina")]))
+            dump(project/"cast.json", dict(lina=dict(ref="pair", sha256="0")))
+            for extra in (dict(at=.5), dict(protect=[[0, 3]])):
+                score = dict(version=1, roles=dict(lead=dict(profile="woman", **extra)))
+                with self.subTest(extra=extra), self.assertRaisesRegex(ValueError, "curves"):
+                    ex.compile_score(project, score)
+
     def test_eyes_follow_the_face_sheet(self):
         evening = self.layout("woman", 2227)
         self.assertEqual((evening["atlas"], evening["eyes"]), ([1171, 2227], [514, 1664, 78, 39]))

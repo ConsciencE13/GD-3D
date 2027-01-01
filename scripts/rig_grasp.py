@@ -269,6 +269,8 @@ def main():
     args = parser.parse_args()
     if not args.name.isidentifier() or args.name == "note":
         raise ValueError("Имя формы: латинские буквы, цифры и подчёркивание")
+    if args.replace and args.out:
+        raise ValueError("--replace меняет форму в проекте и нужен только с --save")
     if args.hand <= 0:
         raise ValueError("--hand: длина кисти в миллиметрах")
     # Всё, что известно до расчёта, проверяется сразу: он идёт около минуты.

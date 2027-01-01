@@ -254,6 +254,7 @@ def compile_score(project, score, ledger=None, folder=None):
     files = ["take.json"]
     for key, cue in score["roles"].items():
         need(valid_id(key) in roster and roster[key] in cast, f"Unknown role {key}")
+        need("curves" in cue or not {"at","protect"} & set(cue), "at и protect действуют только вместе с curves")
         spec = cue["profile"]
         layout = profile(profiles[spec] if isinstance(spec,str) else spec)
         if isinstance(spec,str):
