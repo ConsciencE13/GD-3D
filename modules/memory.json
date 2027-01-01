@@ -1,0 +1,19 @@
+{
+  "version": "1.0.0",
+  "goal": "Состояние проекта, решения и продолжение",
+  "requires": {},
+  "owns": [
+    "references/memory.md",
+    "scripts/checkpoint.py",
+    "tests/test_memory.py"
+  ],
+  "match": [
+    "продолж",
+    "запомн",
+    "памят",
+    "возобно",
+    "сохрани прогресс",
+    "resume",
+    "checkpoint"
+  ]
+}

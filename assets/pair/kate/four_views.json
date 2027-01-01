@@ -1,0 +1,111 @@
+{
+  "version": "0.1",
+  "title": "Kate / Studio • GD-PSX",
+  "width": 1920,
+  "height": 1280,
+  "fps": 24,
+  "duration": 1,
+  "set": "studio",
+  "look": {
+    "skin": "source",
+    "msaa": 4,
+    "grade": 0,
+    "dither": 0,
+    "pixel": 1
+  },
+  "actors": [
+    {
+      "id": "lead",
+      "cast": "kate",
+      "path": [
+        [
+          0,
+          -1.035,
+          0,
+          0,
+          0
+        ]
+      ],
+      "clips": [
+        {
+          "at": 0,
+          "clip": "Stand"
+        }
+      ]
+    },
+    {
+      "id": "profile",
+      "cast": "kate",
+      "path": [
+        [
+          0,
+          -0.345,
+          0,
+          0,
+          -90
+        ]
+      ],
+      "clips": [
+        {
+          "at": 0,
+          "clip": "Stand"
+        }
+      ]
+    },
+    {
+      "id": "rear",
+      "cast": "kate",
+      "path": [
+        [
+          0,
+          0.3,
+          0,
+          0,
+          180
+        ]
+      ],
+      "clips": [
+        {
+          "at": 0,
+          "clip": "Stand"
+        }
+      ]
+    },
+    {
+      "id": "angle",
+      "cast": "kate",
+      "path": [
+        [
+          0,
+          1.015,
+          0,
+          0,
+          -37
+        ]
+      ],
+      "clips": [
+        {
+          "at": 0,
+          "clip": "Stand"
+        }
+      ]
+    }
+  ],
+  "shots": [
+    {
+      "at": 0,
+      "eye": [
+        0,
+        1.035,
+        5
+      ],
+      "aim": [
+        0,
+        0.85,
+        0
+      ],
+      "ortho": 1.895,
+      "focus": "lead"
+    }
+  ]
+}

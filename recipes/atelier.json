@@ -1,0 +1,10 @@
+{
+  "woman": {"title":"Лина · марина","fabric":"#148984","trim":"#ffdf98","gear":true,"fit":1.0},
+  "woman_slim": {"title":"Рэй · ролики","fabric":"#20a6ba","trim":"#edfff0","gear":true,"fit":1.0},
+  "woman_athletic": {"title":"Веста · трек","fabric":"#e4451b","trim":"#ffe995","gear":true,"fit":1.0},
+  "woman_full": {"title":"Ника · вечер","fabric":"#883064","trim":"#ffcded","gear":true,"fit":1.0},
+  "man": {"title":"Сэм · связь","fabric":"#15866d","trim":"#e1f4ae","gear":true,"fit":1.0},
+  "man_muscular": {"title":"Джет · команда","fabric":"#f69b24","trim":"#252332","gear":true,"fit":1.0},
+  "man_broad": {"title":"Марк · патруль","fabric":"#466875","trim":"#a9d1d2","gear":true,"fit":1.0},
+  "man_full": {"title":"Бруно · улица","fabric":"#6f294f","trim":"#e2cfa6","gear":true,"fit":1.0}
+}

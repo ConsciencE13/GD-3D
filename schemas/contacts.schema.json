@@ -1,0 +1,58 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "RIG-32 contact windows, seconds and world metres",
+  "type": "object",
+  "required": ["version", "contacts"],
+  "additionalProperties": false,
+  "properties": {
+    "version": {"const": "1.0"},
+    "contacts": {
+      "type": "array", "minItems": 1,
+      "items": {
+        "type": "object", "additionalProperties": false,
+        "required": ["id", "actor", "joint", "start", "end", "tolerance_m"],
+        "properties": {
+          "id": {"type": "string", "minLength": 1},
+          "actor": {"$ref": "#/$defs/actor"},
+          "joint": {"enum": ["Boot.R", "Boot.L", "Hand.R", "Hand.L"]},
+          "start": {"type": "number", "minimum": 0},
+          "end": {"type": "number", "exclusiveMinimum": 0},
+          "tolerance_m": {"type": "number", "minimum": 0},
+          "target": {
+            "oneOf": [
+              {
+                "type": "array", "minItems": 3, "maxItems": 3,
+                "items": {"type": "number"}
+              },
+              {
+                "type": "object", "required": ["keys"], "additionalProperties": false,
+                "properties": {
+                  "keys": {
+                    "type": "array", "minItems": 2,
+                    "items": {
+                      "type": "array", "minItems": 4, "maxItems": 4,
+                      "items": {"type": "number"}
+                    }
+                  }
+                }
+              },
+              {
+                "type": "object", "required": ["actor", "joint"], "additionalProperties": false,
+                "properties": {
+                  "actor": {"$ref": "#/$defs/actor"},
+                  "joint": {"enum": ["Hand.R", "Hand.L", "Head", "Hips", "Boot.R", "Boot.L"]}
+                }
+              }
+            ]
+          }
+        },
+        "if": {"properties": {"joint": {"enum": ["Hand.R", "Hand.L"]}}},
+        "then": {"required": ["target"]},
+        "else": {"not": {"required": ["target"]}}
+      }
+    }
+  },
+  "$defs": {
+    "actor": {"type": "string", "pattern": "^[a-z][a-z0-9_-]{0,55}$"}
+  }
+}

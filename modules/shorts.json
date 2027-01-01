@@ -1,0 +1,38 @@
+{
+  "version": "1.1.0",
+  "goal": "Короткий ролик, постановка по раскадровке или временным меткам и проверка монтажа",
+  "requires": {
+    "directing": 1,
+    "animation": 1,
+    "render": 1,
+    "quality": 1,
+    "character": 1
+  },
+  "owns": [
+    "references/shorts.md",
+    "scripts/cut.py",
+    "scripts/review.py",
+    "recipes/short.json",
+    "recipes/blocking.json",
+    "tests/test_cut.py",
+    "recipes/firefly.gd",
+    "scripts/demo.py",
+    "recipes/motion.json"
+  ],
+  "match": [
+    "вирусн",
+    "рилс",
+    "шортс",
+    "shorts?\\b",
+    "tiktok",
+    "тикток",
+    "вертикальн.*(ролик|видео|фильм)",
+    "\\b(создай|сделай|сними|собери|сгенерируй|подготовь).*\\b(ролик|фильм|видео)\\b",
+    "доск.*дубл",
+    "раскадр.*дубл",
+    "смен.*исполнител",
+    "замен.*(геро|актер)",
+    "[рР]екаст",
+    "recast"
+  ]
+}

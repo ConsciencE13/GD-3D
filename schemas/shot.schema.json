@@ -1,0 +1,111 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://3dpsx.invalid/shot.schema.json",
+  "type": "object",
+  "required": [
+    "at",
+    "eye",
+    "aim"
+  ],
+  "properties": {
+    "id": {
+      "type": "string",
+      "minLength": 1
+    },
+    "label": {
+      "type": "string",
+      "minLength": 1
+    },
+    "at": {
+      "type": "number",
+      "minimum": 0
+    },
+    "eye": {
+      "type": "array",
+      "minItems": 3,
+      "items": {
+        "type": "number"
+      },
+      "maxItems": 3
+    },
+    "to": {
+      "type": "array",
+      "minItems": 3,
+      "items": {
+        "type": "number"
+      },
+      "maxItems": 3
+    },
+    "aim": {
+      "type": "array",
+      "minItems": 3,
+      "items": {
+        "type": "number"
+      },
+      "maxItems": 3
+    },
+    "aim_to": {
+      "type": "array",
+      "minItems": 3,
+      "items": {
+        "type": "number"
+      },
+      "maxItems": 3
+    },
+    "fov": {
+      "type": "number",
+      "exclusiveMinimum": 0
+    },
+    "fov_to": {
+      "type": "number",
+      "exclusiveMinimum": 0
+    },
+    "ortho": {
+      "type": "number",
+      "exclusiveMinimum": 0
+    },
+    "ortho_to": {
+      "type": "number",
+      "exclusiveMinimum": 0
+    },
+    "roll": {
+      "type": "number"
+    },
+    "roll_to": {
+      "type": "number"
+    },
+    "ease": {
+      "enum": [
+        "smooth",
+        "linear"
+      ]
+    },
+    "focus": {
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9_-]{0,55}$"
+    }
+  },
+  "oneOf": [
+    {
+      "required": [
+        "fov"
+      ],
+      "not": {
+        "required": [
+          "ortho_to"
+        ]
+      }
+    },
+    {
+      "required": [
+        "ortho"
+      ],
+      "not": {
+        "required": [
+          "fov_to"
+        ]
+      }
+    }
+  ],
+  "additionalProperties": false
+}

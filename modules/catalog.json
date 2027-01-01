@@ -1,0 +1,21 @@
+{
+  "version": "1.0.1",
+  "goal": "Пять проверенных локальных GLB",
+  "requires": {
+    "rig": 1
+  },
+  "owns": [
+    "references/catalog.md",
+    "assets/cast.json",
+    "assets/cast/*.glb"
+  ],
+  "match": [
+    "каталог",
+    "\\bмир[ауые]\\b",
+    "патрульн",
+    "реле[йя]",
+    "бичгерл",
+    "вайбмен",
+    "\\b(mira|patrol|relay|beach_girl|vibeman)\\b"
+  ]
+}

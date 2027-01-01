@@ -1,0 +1,144 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://3dpsx.invalid/character.schema.json",
+  "type": "object",
+  "required": [
+    "id",
+    "cast",
+    "path"
+  ],
+  "properties": {
+    "id": {
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9_-]{0,55}$"
+    },
+    "cast": {
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9_-]{0,55}$"
+    },
+    "path": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "array",
+        "minItems": 5,
+        "items": {
+          "type": "number"
+        },
+        "maxItems": 5
+      }
+    },
+    "ease": {
+      "enum": [
+        "smooth",
+        "linear"
+      ]
+    },
+    "skin": {
+      "enum": [
+        "source",
+        "cinema"
+      ]
+    },
+    "scale": {
+      "type": "number",
+      "exclusiveMinimum": 0
+    },
+    "mouth": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "array",
+        "minItems": 2,
+        "items": {
+          "type": "number"
+        },
+        "maxItems": 2
+      }
+    },
+    "bones": {
+      "type": "object",
+      "additionalProperties": {
+        "type": "array",
+        "minItems": 1,
+        "items": {
+          "type": "array",
+          "minItems": 4,
+          "items": {
+            "type": "number"
+          },
+          "maxItems": 4
+        }
+      }
+    },
+    "clips": {
+      "type": "array",
+      "minItems": 0,
+      "items": {
+        "type": "object",
+        "required": [
+          "at",
+          "clip"
+        ],
+        "properties": {
+          "at": {
+            "type": "number",
+            "minimum": 0
+          },
+          "clip": {
+            "enum": [
+              "Stand",
+              "Walk_In_Place",
+              "Head_Turn",
+              "Hand_Signal",
+              "Jump_Roll"
+            ]
+          },
+          "loop": {
+            "type": "boolean"
+          },
+          "speed": {
+            "type": "number"
+          },
+          "fade": {
+            "type": "number",
+            "minimum": 0
+          },
+          "offset": {
+            "type": "number"
+          },
+          "offset_sec": {
+            "type": "number"
+          }
+        },
+        "additionalProperties": false
+      }
+    },
+    "lip_shape": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "array",
+        "minItems": 2,
+        "maxItems": 2,
+        "prefixItems": [
+          {
+            "type": "number",
+            "minimum": 0
+          },
+          {
+            "type": "number",
+            "minimum": -1,
+            "maximum": 1
+          }
+        ]
+      }
+    }
+  },
+  "additionalProperties": false,
+  "dependentRequired": {
+    "lip_shape": [
+      "mouth"
+    ]
+  }
+}

@@ -1,0 +1,26 @@
+{
+  "version": "1.2.0",
+  "goal": "Импорт, сцена Godot, движок и запуск",
+  "requires": {},
+  "owns": [
+    "references/godot.md",
+    "scripts/gd.py",
+    "scripts/transfer.py",
+    "assets/template/project.godot",
+    "assets/template/stage.tscn",
+    "assets/template/film.gd",
+    "assets/studio5/*",
+    "references/runtime.md",
+    "references/studio5.md",
+    "references/transfer.md",
+    "tests/test_transfer.py",
+    "assets/studio5/takes/*.json"
+  ],
+  "match": [
+    "godot",
+    "годот",
+    "\\bсцен[уаые]\\b",
+    "проект",
+    "движ[ко]"
+  ]
+}

@@ -1,0 +1,401 @@
+#!/usr/bin/env python3
+"""Godot studio and two-sheet RIG-32 character builder."""
+from __future__ import annotations
+import argparse
+from contextlib import contextmanager
+from uuid import uuid4
+import json
+import math
+import os
+from pathlib import Path
+import re
+import shutil
+import site
+import subprocess
+import sys
+import tempfile
+sys.dont_write_bytecode=True
+from cast import HOME, PRODUCT, REFS, references_for, add_actor, catalog, read, verify, write
+from timeline import board, need, review, validate
+
+TEMPLATE=HOME/"assets"/"template"
+STUDIO5=HOME/"assets"/"studio5"
+WIN=os.name=="nt"
+
+def profile_env(root):
+    """Isolate only this invocation. Never edit Windows or user profile settings."""
+    env=os.environ.copy()
+    if WIN:
+        # Preserve the active Python environment for the editor's worker.
+        # On Windows the user site is normally derived from APPDATA.
+        user_site=site.getusersitepackages()
+        if site.ENABLE_USER_SITE and user_site and user_site in sys.path:
+            env["PYTHONPATH"]=os.pathsep.join(filter(None,(env.get("PYTHONPATH"),user_site)))
+        for key in ("APPDATA","LOCALAPPDATA","TMP","TEMP"):
+            directory=root/key
+            directory.mkdir(exist_ok=True)
+            env[key]=str(directory.resolve())
+        for key in ("APPDATA","LOCALAPPDATA"):
+            (root/key/"Godot"/"app_userdata").mkdir(parents=True,exist_ok=True)
+    return env
+
+def _spawn(cmd,**kwargs):
+    # Don't leave a blocking native error dialog after a failed background job.
+    # Only the child inherits this flag. Always propagate a nonzero exit and log.
+    if not WIN:
+        return subprocess.Popen(cmd,**kwargs)
+    import ctypes
+    kernel=ctypes.windll.kernel32
+    old=kernel.GetErrorMode()
+    kernel.SetErrorMode(old | 0x0002)
+    try:
+        return subprocess.Popen(cmd,**kwargs)
+    finally:
+        kernel.SetErrorMode(old)
+
+def run(cmd,root,timeout=90,env=None):
+    kwargs={}
+    if WIN:
+        si=subprocess.STARTUPINFO()
+        si.dwFlags|=subprocess.STARTF_USESHOWWINDOW
+        si.wShowWindow=0
+        kwargs=dict(creationflags=subprocess.CREATE_NO_WINDOW,startupinfo=si)
+    with _spawn([str(x) for x in cmd],cwd=root,env=env,stdout=subprocess.PIPE,stderr=subprocess.PIPE,
+                encoding="utf-8",errors="replace",**kwargs) as p:
+        try:
+            stdout,stderr=p.communicate(timeout=timeout)
+        except subprocess.TimeoutExpired:
+            p.kill()
+            p.communicate()
+            raise
+    text=re.sub(r"\x1b\[[0-9;]*m","",stdout+"\n"+stderr).strip()
+    if p.returncode:
+        report=""
+        if "--log-file" in cmd:
+            log=Path(cmd[cmd.index("--log-file")+1])
+            if log.is_file():
+                report=log.read_text(encoding="utf8",errors="replace")[-1600:]
+        raise ValueError(f"Godot PID {p.pid} exited {p.returncode} (0x{p.returncode & 0xffffffff:08X}): {text[-1700:]} {report}")
+    return text
+
+def find_binary():
+    binary=os.getenv("GODOT4")
+    portable=Path(os.getenv("LOCALAPPDATA") or ".")/"Programs/Godot/4.6.3/Godot_v4.6.3-stable_win64_console.exe"
+    binary=binary or (str(portable) if portable.is_file() else None) or shutil.which("godot4") or shutil.which("godot")
+    need(binary,"Set GODOT4 to the Godot 4 console executable")
+    return binary
+
+def check_version(version):
+    m=re.match(r"4\.(\d+)\.",version)
+    need(m and int(m[1])>=5,"Use Godot 4.5 or newer, tested on 4.6.3")
+
+def engine():
+    binary=find_binary()
+    with tempfile.TemporaryDirectory(prefix="gdpsx-probe-") as scratch:
+        root=Path(scratch).resolve()
+        env=profile_env(root)
+        lines=run([binary,"--headless","--log-file",root/"engine.log","--version"],root,20,env).splitlines()
+        version=next((s.strip() for s in lines if re.match(r"4\.\d+\.",s.strip())),"")
+    check_version(version)
+    return binary,version
+
+def empty_dir(p):
+    need(not p.exists() and not p.is_symlink(),f"Use a new path, already exists: {p}")
+    p.parent.mkdir(parents=True,exist_ok=True)
+
+@contextmanager
+def publish_dir(parent,prefix):
+    # On Windows Python 3.13 mkdtemp applies an owner-only ACL that survives
+    # rename. Inherit project permissions so the editor and Codex can share it.
+    parent=parent.resolve()
+    tmp=parent/(prefix+uuid4().hex)
+    tmp.mkdir(mode=0o777 if WIN else 0o700)
+    try:
+        yield tmp
+    finally:
+        if tmp.resolve()==tmp and tmp.parent==parent and not tmp.is_symlink():
+            shutil.rmtree(tmp)
+
+def init_project(path,args,refs):
+    if args.set=="fir_bay":
+        need(not args.ref,"fir_bay is an environment. Register actors with cast after init")
+    if args.set=="studio5":
+        need(not (args.ref),
+             "studio5 uses all five verified actors. Omit --ref")
+    empty_dir(path)
+    with publish_dir(path.parent,".gd-") as tmp:
+        project=Path(tmp)/"project"
+        shutil.copytree(TEMPLATE, project, ignore=shutil.ignore_patterns(".godot","*.uid","*.import"))
+        (project/"cast").mkdir()
+        (project/"audio").mkdir()
+        write(project/"cast.json",{})
+        if args.set=="studio5":
+            shutil.copytree(STUDIO5,project,dirs_exist_ok=True,
+                            ignore=shutil.ignore_patterns(".godot","*.uid","*.import"))
+            shutil.copyfile(project/"takes"/"group.json",project/"take.json")
+            for key in REFS:
+                add_actor(project, "lead" if key=="mira" else key, key, refs)
+            for take in ("group","portraits"):
+                spec=read(project/"takes"/(take+".json"))
+                count=validate(spec,project)
+                control_times(spec,count)
+                verify(project,refs,spec["actors"])
+            bank=read(project/"cast.json")
+            project.rename(path)
+            return {"project":str(path),"lead":bank["lead"],"actors":len(bank),
+                    "takes":["group","portraits"]}
+        if args.ref:
+            add_actor(project,"lead",args.ref,refs)
+        if args.set in ("headland","marea"):
+            location=HOME/("examples" if args.set=="headland" else "assets")/args.set
+            for f in location.iterdir():
+                if f.suffix in (".gd",".gdshader"):
+                    shutil.copyfile(f,project/f.name)
+            spec=read(location/"take.json")
+            if args.set=="headland" and not args.ref:
+                spec["shots"]=[dict(at=0,eye=[0,1.55,3.6],aim=[0,1.4,-2],fov=44)]
+        else:
+            spec=dict(version="0.1",width=1280,height=720,fps=24,title="Studio",set="studio",duration=4.0,look=dict(skin="source",msaa=4,grade=0,dither=0,pixel=1),
+                        actors=[dict(id="lead",cast="lead",path=[[0,0,0,0,0]],clips=[dict(at=0,clip="Stand")])],
+                        shots=[dict(at=0,eye=[0,1,3.5],aim=[0,.9,0],fov=35,focus="lead")])
+        if args.set=="fir_bay":
+            source=HOME/"examples"/"fir_bay"
+            shutil.copyfile(HOME/"assets"/"empty"/"environment.gd",project/"environment.gd")
+            shutil.copyfile(source/"environment.tscn",project/"environment.tscn")
+            spec=read(source/"take.json")
+        if args.set=="empty":
+            for file in ("environment.gd","environment.tscn"):
+                shutil.copyfile(HOME/"assets"/"empty"/file,project/file)
+            spec.update(set="environment",title="Environment",set_scene="environment.tscn")
+            spec["look"]["skin"]="cinema"
+        if not args.ref:
+            spec["actors"]=[]
+            for shot in spec["shots"]:
+                shot.pop("focus",None)
+        validate(spec,project)
+        write(project/"take.json",spec)
+        settings=project/"project.godot"
+        settings.write_text(settings.read_text("utf8").replace("GD-3D • Marea","GD-3D / "+args.set)
+                             .replace("width=1280",f"width={spec['width']}").replace("height=720",f"height={spec['height']}"),"utf8")
+        project.rename(path)
+    return {"project":str(path),"set":args.set,"actors":len(spec["actors"])}
+
+def control_times(spec,count):
+    frames=spec.get("control_frames")
+    need(isinstance(frames,list) and frames and
+         all(type(i) is int and 0<=i<count for i in frames) and frames==sorted(set(frames)),
+         "Expected unique, increasing control_frames inside the take. Use --at for custom times")
+    return [i/spec["fps"] for i in frames]
+
+def take_path(project,selected):
+    if selected is None:
+        return project/"take.json"
+    path=project/"takes"/(selected+".json")
+    need(path.is_file() and path.resolve()==path, "Expected a local studio5 take: "+str(path))
+    need("GDPSX_SAVED_TAKES" in (project/"film.gd").read_text(encoding="utf-8-sig"),
+         "This player reads take.json only. Use --take only with the studio5 player")
+    return path
+
+def render_stage(args,p,s,count):
+    from cast import sha
+    selected=take_path(p,args.take)
+    initial=sha(selected)
+    need(read(selected)==s,"Take changed during preparation")
+    mode=args.command
+    binary=find_binary()
+    w,h=s["width"],s["height"]
+    if mode=="stills":
+        if args.width:
+            need(args.width>=16,"Minimum preview width is 16")
+            w=args.width
+            h=2*round((s["height"]/s["width"])*w/2)
+        times=args.at or (control_times(s,count) if args.controls else board(s,count))
+        need(all(math.isfinite(t) and 0<=t<s["duration"] for t in times),"Frame outside take")
+    else:
+        times=[i/s["fps"] for i in range(count)]
+    need(16<=w<=16384 and 16<=h<=16384 and w*h<=33554432,"Unsupported viewport size")
+    dest=args.out.resolve() if getattr(args,"out",None) else None
+    if dest:
+        empty_dir(dest)
+    if mode=="render":
+        need(dest.suffix.lower()==".mp4","Output must be MP4")
+        need(shutil.disk_usage(p).free > w*h*3*count + 32*1024**2,"Insufficient scratch space for RGB frames")
+    with tempfile.TemporaryDirectory(dir=p,prefix=".gdpsx-") as folder:
+        tmp=Path(folder)
+        (tmp/".gdignore").touch()
+        job=tmp/"job.json"
+        task=dict(mode=mode,width=w,height=h,dir=tmp.as_posix(),times=times)
+        if args.take:
+            task["take"]=args.take
+        write(job,task)
+        cmd=[binary,"--path",p,"--log-file",tmp/"godot.log","--audio-driver","Dummy","--quit-after",str(len(times)+24)]
+        if mode=="check":
+            cmd+=["--headless"]
+        else:
+            cmd+=["--rendering-method","gl_compatibility","--disable-vsync","--resolution","64x64","--position","-8192,-8192"]
+            driver=os.getenv("GDPSX_DRIVER","opengl3_angle" if WIN else "opengl3")
+            cmd+=["--rendering-driver",driver]
+        env=profile_env(tmp)
+        log=run(cmd+["--","--gd-job",job.as_posix()],p,timeout=100+3*len(times),env=env)
+        # Windows restricted tokens may not expose the OS certificate store.
+        # This project uses embedded GLBs and local files for all three offline jobs.
+        note="ERROR: Failed to read the root certificate store."
+        checked=log.replace(note,"")
+        if not any(token in log for token in ("GD-PSX_OK ", "GD-3D_OK ")) or re.search(r"(?mi)^(SCRIPT ERROR|SHADER ERROR|ERROR):",checked):
+            raise ValueError("Godot failed: "+log[-2600:])
+        rows=read(tmp/"poses.json")
+        need(sha(selected)==initial,"Take changed during Godot sampling")
+        rows["take_sha256"]=initial
+        version=rows["engine"]
+        check_version(version)
+        if args.take:
+            need(rows.get("take")==args.take,"Godot did not open the selected take")
+        notices=review(s,rows["frames"],times)
+        if note in log:
+            notices.append("Offline Godot job: Windows certificate store unavailable")
+        result=dict(engine=version,gpu=rows["gpu"],frames=len(times),shots=len(s["shots"]),
+                    actors=len(s["actors"]),warnings=notices)
+        if mode=="stills":
+            from PIL import Image,ImageStat
+            with publish_dir(dest.parent,".stills-") as d:
+                saved=Path(d)/"frames"
+                saved.mkdir()
+                for i in range(len(times)):
+                    f=tmp/f"{i:04d}.png"
+                    with Image.open(f) as im:
+                        need(im.size==(w,h) and max(ImageStat.Stat(im).stddev)>1,"Blank or invalid preview")
+                    shutil.copyfile(f,saved/f.name)
+                write(saved/"poses.json",rows)
+                saved.rename(dest)
+            result.update(out=str(dest),times=[round(t,5) for t in times])
+        if mode=="render":
+            from movie import encode
+            result.update(out=str(dest),video=encode(tmp/"movie.rgb",dest,w,h,s["fps"],count,p,s.get("audio",[])))
+        if mode=="check" and dest:
+            with publish_dir(dest.parent,".report-") as scratch:
+                new_report=Path(scratch)/"check.json"
+                write(new_report,rows)
+                if WIN:
+                    new_report.rename(dest)
+                else:
+                    os.link(new_report,dest)
+            result.update(report=str(dest))
+        return result
+
+def parser():
+    ap=argparse.ArgumentParser(description=PRODUCT+" · "+__doc__)
+    ap.add_argument("--version",action="version",version=PRODUCT)
+    sub=ap.add_subparsers(dest="command",required=True)
+    pack=sub.add_parser("pack",help="Create and verify a portable project ZIP")
+    pack.add_argument("project",type=Path)
+    pack.add_argument("--out",type=Path,required=True)
+    check_zip=sub.add_parser("verify-pack",help="Check ZIP inventory and SHA-256 without running project code")
+    check_zip.add_argument("archive",type=Path)
+    studio=sub.add_parser("studio",help="Native Godot two-sheet editor")
+    studio.add_argument("project",type=Path,help="Folder for new projects")
+    kate=sub.add_parser("kate",help="Build the independent Kate reference from the two calibrated sheets")
+    kate.add_argument("project",type=Path)
+    kate.add_argument("--add",action="store_true",help="Register Kate without changing the current take")
+    kate.add_argument("--id",default="kate",help="Use a new cast alias")
+    for mode in ("measure","pair"):
+        c=sub.add_parser(mode)
+        if mode=="pair":
+            c.add_argument("project",type=Path)
+            c.add_argument("alias")
+            c.add_argument("--spec",type=Path)
+            c.add_argument("--add",action="store_true",help="Register a new ID, leave the take intact")
+        else:
+            c.add_argument("--out",type=Path,required=True)
+        c.add_argument("--body",type=Path,required=True)
+        c.add_argument("--head",type=Path,required=True)
+    for mode in ("init","cast","check","stills","render"):
+        c=sub.add_parser(mode)
+        c.add_argument("project",type=Path)
+        if mode=="init":
+            c.add_argument("--ref",choices=REFS,help="Optional lead. Omit to create scenery alone.")
+            c.add_argument("--set",choices=["empty","fir_bay","headland","marea","studio","studio5"],default="empty")
+        if mode=="cast":
+            c.add_argument("alias")
+            group=c.add_mutually_exclusive_group(required=True)
+            group.add_argument("--ref",choices=REFS)
+            group.add_argument("--model",type=Path,help="Own embedded RIG-32 GLB with the five standard clips")
+        if mode in ("check","stills","render"):
+            c.add_argument("--out",type=Path,required=mode!="check")
+            c.add_argument("--take",choices=("group","portraits"),help="Open a saved studio5 take without changing take.json")
+        if mode=="stills":
+            selection=c.add_mutually_exclusive_group()
+            selection.add_argument("--at",type=float,nargs="+")
+            selection.add_argument("--controls",action="store_true",help="Render the selected take’s control_frames")
+            c.add_argument("--width",type=int)
+    return ap
+
+def main():
+    a=parser().parse_args()
+    if a.command=="verify-pack":
+        from transfer import verify_pack
+        return verify_pack(a.archive)
+    if a.command=="pack":
+        from transfer import pack
+        need(not a.out.resolve().is_relative_to(HOME),
+             "Use an output outside the skill installations")
+        return pack(a.project,a.out)
+    if a.command=="kate":
+        from pair import create,KATE,verify_kate
+        p=a.project.resolve()
+        need(not p.is_relative_to(HOME),"Use a project outside the skill installations")
+        verify_kate()
+        return create(p,a.id,KATE/'body.png',KATE/'head.png',read(KATE/'marks.json'),a.add)
+    if a.command in ("measure","pair"):
+        from pair import measure,create
+        if a.command=="measure":
+            marks=measure(a.body,a.head)
+            empty_dir(a.out)
+            with a.out.open("x",encoding="utf8") as fp:
+                json.dump(marks,fp,indent=2,ensure_ascii=False,allow_nan=False)
+            return dict(out=str(a.out),marks=marks)
+        p=a.project.resolve()
+        need(not p.is_relative_to(HOME),"Use a project outside the skill installations")
+        spec=read(a.spec) if a.spec else measure(a.body,a.head)
+        return create(p,a.alias,a.body,a.head,spec,a.add)
+    if a.command=="studio":
+        p=a.project.resolve()
+        need(not p.is_relative_to(HOME),"Use a folder outside the skill installations")
+        p.mkdir(parents=True,exist_ok=True)
+        binary=find_binary()
+        cmd=[binary,"--path",str(HOME/"assets/pair/editor"),"--rendering-method","gl_compatibility",
+             "--rendering-driver",os.getenv("GDPSX_DRIVER","opengl3_angle" if WIN else "opengl3"),
+             "--","--python",sys.executable,"--skill",str(HOME),"--out",str(p)]
+        # Give the editor a known writable location before Godot even loads
+        # project.godot. This avoids startup crashes with restricted profiles.
+        with tempfile.TemporaryDirectory(prefix="gdpsx-studio-",dir=p) as folder:
+            profile=Path(folder)
+            env=profile_env(profile)
+            cmd[1:1]=["--log-file",str(profile/"studio.log")]
+            with _spawn(cmd,cwd=profile,env=env) as proc:
+                proc.wait()
+            if proc.returncode:
+                log=profile/"studio.log"
+                detail=log.read_text(encoding="utf8",errors="replace")[-1500:] if log.exists() else ""
+                raise ValueError(f"Studio PID {proc.pid} exited 0x{proc.returncode & 0xffffffff:08X} {detail}")
+        return dict(projects=str(p),godot=str(binary))
+    p=a.project.resolve()
+    need(not p.is_relative_to(HOME),"Use a project outside the skill installations")
+    if a.command=="init":
+        return init_project(p,a,catalog() if a.ref or a.set=="studio5" else {})
+    need((p/"project.godot").is_file() and (p/"take.json").is_file(),"Missing GD-3D project")
+    if a.command=="cast":
+        return add_actor(p,a.alias,a.ref,catalog() if a.ref else {},a.model)
+    s=read(take_path(p,a.take))
+    count=validate(s,p)
+    bank=read(p/"cast.json")
+    refs=references_for(bank,s["actors"])
+    verify(p,refs,s["actors"])
+    return render_stage(a,p,s,count)
+
+if __name__=="__main__":
+    for stream in (sys.stdout,sys.stderr):
+        stream.reconfigure(encoding="utf-8",errors="backslashreplace")
+    try:
+        print(json.dumps(main(),ensure_ascii=False,allow_nan=False))
+    except (ValueError,TypeError,KeyError,AttributeError,IndexError,OSError,ImportError,OverflowError,subprocess.SubprocessError) as err:
+        raise SystemExit(f"GD-3D: {err}") from None

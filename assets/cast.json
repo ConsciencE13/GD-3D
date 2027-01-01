@@ -1,0 +1,22 @@
+{
+  "mira": {
+    "sha256": "97b4ec1afb86a894462f7791d3796438cb62f676799e3a36c8482b38eac4d327",
+    "source_sha256": "f53676d4b43b7fe7227a781724a4ecf071eba5d6711edc966d7a5046e8cb8380"
+  },
+  "beach_girl": {
+    "sha256": "80e38517da0445125bcdec5d7e87d5aaaa4392d91a5ccf20329486c92ef601b4",
+    "source_sha256": "7772a95a3d3bbe818ceacf3fbbced48a1b0422d5f7e23e06afd9060670c0cfb1"
+  },
+  "patrol": {
+    "sha256": "7b1a4a0923d715f668432db97d8afcd1bbc096121d993b53d006b4dc31263f49",
+    "source_sha256": "b1599ce491ba7ff971a6ee26db8d4a375aab3c7fa07eb58aa4e3142d29809c97"
+  },
+  "relay": {
+    "sha256": "f896c0565d84d98cc0b62fe1d713e5a5af8a70b3df1bcee9af570814b3090ea7",
+    "source_sha256": "7d76254cad931310ad736e12105277af948e6a7abe784d1cc79bc4c9d972a3d3"
+  },
+  "vibeman": {
+    "sha256": "fee760db3722fd1f47856c86189b444127456b0b4381c20f084d19269be02434",
+    "source_sha256": "e34b8ef96def1461c1715c41925b37ad3f1bf983dbc027a4ccd4f5441d628f95"
+  }
+}

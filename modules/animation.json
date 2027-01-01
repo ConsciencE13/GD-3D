@@ -1,0 +1,36 @@
+{
+  "version": "1.1.0",
+  "goal": "Ключи, события клипа, опора стоп и контакты кистей",
+  "requires": {
+    "rig": 1
+  },
+  "owns": [
+    "references/animation.md",
+    "scripts/timeline.py",
+    "scripts/contacts.py",
+    "scripts/motion_fit.py",
+    "schemas/contacts.schema.json",
+    "recipes/contacts.json",
+    "references/direction.md",
+    "tests/test_timeline.py",
+    "tests/motion/*"
+  ],
+  "match": [
+    "аним",
+    "движени",
+    "шаг",
+    "походк",
+    "скольж",
+    "скольз",
+    "контакт.{0,16}(стоп|кист|рук|ног|ладон)",
+    "опор.{0,10}(стоп|ног)",
+    "foot.?slid|foot.?lock|grip|contacts?\\b",
+    "поз[ыуеа]",
+    "хват",
+    "жест",
+    "пластик",
+    "motion",
+    "walk",
+    "клип"
+  ]
+}

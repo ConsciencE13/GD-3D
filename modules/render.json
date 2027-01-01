@@ -1,0 +1,29 @@
+{
+  "version": "1.1.0",
+  "goal": "Контрольные кадры, реплики, выпуск MP4",
+  "requires": {
+    "godot": 1
+  },
+  "owns": [
+    "references/render.md",
+    "scripts/movie.py",
+    "scripts/voice.py",
+    "tests/test_speech.py",
+    "recipes/speech.json"
+  ],
+  "match": [
+    "рендер",
+    "экспорт.*mp4",
+    "собери.*(mp4|ролик)",
+    "сними",
+    "озвуч",
+    "реплик",
+    "render",
+    "stills",
+    "\\bpng\\b",
+    "визем",
+    "артикуляц",
+    "мимик",
+    "реч[иь]"
+  ]
+}

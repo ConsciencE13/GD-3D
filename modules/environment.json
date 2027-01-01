@@ -1,0 +1,37 @@
+{
+  "version": "1.1.0",
+  "goal": "Окружение, масштаб, геометрия и глубина",
+  "requires": {
+    "godot": 1
+  },
+  "owns": [
+    "scripts/prop_edit.py",
+    "scripts/prop_probe.gd",
+    "examples/headland/*",
+    "assets/marea/*",
+    "assets/template/studio.gd",
+    "tests/environment/*",
+    "recipes/headland.md",
+    "references/environment.md",
+    "assets/empty/*",
+    "examples/fir_bay/*"
+  ],
+  "match": [
+    "окружен",
+    "локаци",
+    "площадк",
+    "декораци",
+    "предмет",
+    "перестав",
+    "передвин",
+    "комнат",
+    "интерьер",
+    "пейзаж",
+    "улиц",
+    "лес\\b",
+    "environment",
+    "landscape",
+    "room",
+    "exterior"
+  ]
+}

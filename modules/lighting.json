@@ -1,0 +1,23 @@
+{
+  "version": "1.2.0",
+  "goal": "Источники света, материалы и цвет",
+  "requires": {
+    "godot": 1
+  },
+  "owns": [
+    "references/lighting.md",
+    "assets/template/*.gdshader",
+    "assets/template/skin.gd",
+    "references/skin.md"
+  ],
+  "match": [
+    "свет",
+    "освещ",
+    "освет",
+    "цвет",
+    "тени",
+    "материал",
+    "light",
+    "shading"
+  ]
+}

@@ -1,0 +1,4 @@
+interface:
+  display_name: "GD-3D 0.1"
+  short_description: "Редактор лица и тела в HTML, персонажи и ролики в Godot"
+  default_prompt: "Используй $gd-3d, чтобы создать оригинального героя, поставить короткую сцену в Godot и проверить вертикальный MP4."

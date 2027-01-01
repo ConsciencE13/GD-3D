@@ -1,0 +1,33 @@
+[gd_scene load_steps=4 format=3]
+
+[sub_resource type="Environment" id="Environment_dawn"]
+background_mode = 1
+background_color = Color(0.24, 0.34, 0.54, 1)
+ambient_light_source = 2
+ambient_light_color = Color(0.77, 0.84, 1, 1)
+ambient_light_energy = 0.48
+
+[sub_resource type="StandardMaterial3D" id="Material_ground"]
+albedo_color = Color(0.46, 0.39, 0.41, 1)
+roughness = 0.88
+
+[sub_resource type="BoxMesh" id="Mesh_ground"]
+material = SubResource("Material_ground")
+size = Vector3(8, 0.2, 6)
+
+[node name="Environment" type="Node3D"]
+
+[node name="World" type="WorldEnvironment" parent="."]
+environment = SubResource("Environment_dawn")
+
+[node name="Sun" type="DirectionalLight3D" parent="."]
+rotation_degrees = Vector3(-42, -35, 0)
+light_color = Color(1, 0.83, 0.65, 1)
+light_energy = 1.25
+shadow_enabled = true
+
+[node name="Ground" type="MeshInstance3D" parent="."]
+position = Vector3(0, -0.1, 0)
+mesh = SubResource("Mesh_ground")
+
+[node name="Props" type="Node3D" parent="."]

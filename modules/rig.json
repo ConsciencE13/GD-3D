@@ -1,0 +1,41 @@
+{
+  "version": "1.3.0",
+  "goal": "Скелет, веса, кисти, пальцы, клипы и перенос",
+  "requires": {},
+  "owns": [
+    "references/rig.md",
+    "references/actor_scene.md",
+    "scripts/unpack_actor.*",
+    "assets/inspection/*",
+    "tests/test_actor_scene.py",
+    "scripts/rig*",
+    "scripts/audit_rig.py",
+    "scripts/cast.py",
+    "scripts/pair_rig.py",
+    "assets/pair/rig.npz",
+    "assets/template/rig.gd",
+    "assets/template/keys.gd",
+    "tests/test_pair_rig.py",
+    "tests/test_rig_contract.py",
+    "tests/test_rig_edit.py"
+  ],
+  "match": [
+    "unpack_actor|персонаж.*tscn|без glb|вместо glb|уйти (от|из) glb",
+    "\\bриг",
+    "скелет",
+    "кост[ьиьея]",
+    "пальц",
+    "кист",
+    "веса",
+    "перен[ое][сш].*аним",
+    "rig\\b",
+    "finger",
+    "bones?\\b",
+    "skinn",
+    "retarget",
+    "\\bкости\\b",
+    "ладон",
+    "запяст",
+    "фаланг"
+  ]
+}

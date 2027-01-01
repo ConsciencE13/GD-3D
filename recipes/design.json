@@ -1,0 +1,45 @@
+{
+  "format": "gd-3d-design/1",
+  "brief": "Ива, сигнальщица на причале. Оранжевая куртка с полосами, брюки карго, тёмный платок, каштановые волосы, веснушки.",
+  "cm": 170,
+  "body": {
+    "chest": 1,
+    "waist": 1,
+    "hips": 1,
+    "depth": 1,
+    "arms": 1,
+    "reach": 1
+  },
+  "face": {
+    "width": 1,
+    "jaw": 1,
+    "nose": 1,
+    "eyes": 1,
+    "spacing": 1,
+    "smile": 0.3,
+    "brow": 0,
+    "freckles": true,
+    "beard": false,
+    "hair": "bob"
+  },
+  "clothes": {
+    "style": "jacket",
+    "sleeves": "long",
+    "pants": "long",
+    "cargo": true,
+    "scarf": true,
+    "stripes": true,
+    "gloves": false
+  },
+  "palette": {
+    "skin": "#d79364",
+    "hair": "#4f281c",
+    "eyes": "#4a5540",
+    "coat": "#ff641f",
+    "accent": "#fff0b9",
+    "trim": "#153946",
+    "pants": "#344c59",
+    "boots": "#402c26"
+  },
+  "figure": "woman"
+}

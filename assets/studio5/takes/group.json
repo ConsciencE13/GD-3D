@@ -1,0 +1,826 @@
+{
+  "version": "0.1",
+  "title": "Студия 05   /   Силуэт и движение",
+  "set": "studio",
+  "width": 2700,
+  "height": 1080,
+  "fps": 25,
+  "duration": 25.6,
+  "look": {
+    "skin": "source",
+    "grade": 0,
+    "dither": 0,
+    "pixel": 1,
+    "msaa": 4,
+    "contact": true
+  },
+  "actors": [
+    {
+      "id": "patrol",
+      "cast": "patrol",
+      "path": [
+        [
+          0,
+          -2.28,
+          0,
+          0,
+          0
+        ],
+        [
+          1.6,
+          -2.28,
+          0,
+          0,
+          0
+        ],
+        [
+          2.8,
+          -2.28,
+          0,
+          0,
+          90
+        ],
+        [
+          6.0,
+          -2.28,
+          0,
+          0,
+          90
+        ],
+        [
+          7.2,
+          -2.28,
+          0,
+          0,
+          180
+        ],
+        [
+          8,
+          -2.28,
+          0,
+          0,
+          180
+        ],
+        [
+          9.2,
+          -2.28,
+          0,
+          0,
+          270
+        ],
+        [
+          10,
+          -2.28,
+          0,
+          0,
+          270
+        ],
+        [
+          11.2,
+          -2.28,
+          0,
+          0,
+          360
+        ]
+      ],
+      "ease": "smooth",
+      "clips": [
+        {
+          "at": 0,
+          "clip": "Stand",
+          "fade": 0,
+          "loop": false
+        },
+        {
+          "at": 3.6,
+          "clip": "Walk_In_Place",
+          "fade": 0.16,
+          "loop": true
+        },
+        {
+          "at": 5.84,
+          "clip": "Stand",
+          "fade": 0.16,
+          "loop": false
+        },
+        {
+          "at": 11.6,
+          "clip": "Jump_Roll",
+          "fade": 0,
+          "loop": false
+        },
+        {
+          "at": 13.4,
+          "clip": "Stand",
+          "fade": 0.12,
+          "loop": false
+        },
+        {
+          "at": 14,
+          "clip": "Head_Turn",
+          "fade": 0.12,
+          "loop": false
+        },
+        {
+          "at": 17.2,
+          "clip": "Stand",
+          "fade": 0.16,
+          "loop": false
+        },
+        {
+          "at": 17.6,
+          "clip": "Hand_Signal",
+          "fade": 0.12,
+          "loop": false
+        },
+        {
+          "at": 21.2,
+          "clip": "Stand",
+          "fade": 0.16,
+          "loop": false
+        }
+      ]
+    },
+    {
+      "id": "beach_girl",
+      "cast": "beach_girl",
+      "path": [
+        [
+          0,
+          -1.14,
+          0,
+          0,
+          0
+        ],
+        [
+          1.6,
+          -1.14,
+          0,
+          0,
+          0
+        ],
+        [
+          2.8,
+          -1.14,
+          0,
+          0,
+          90
+        ],
+        [
+          6.0,
+          -1.14,
+          0,
+          0,
+          90
+        ],
+        [
+          7.2,
+          -1.14,
+          0,
+          0,
+          180
+        ],
+        [
+          8,
+          -1.14,
+          0,
+          0,
+          180
+        ],
+        [
+          9.2,
+          -1.14,
+          0,
+          0,
+          270
+        ],
+        [
+          10,
+          -1.14,
+          0,
+          0,
+          270
+        ],
+        [
+          11.2,
+          -1.14,
+          0,
+          0,
+          360
+        ]
+      ],
+      "ease": "smooth",
+      "clips": [
+        {
+          "at": 0,
+          "clip": "Stand",
+          "fade": 0,
+          "loop": false
+        },
+        {
+          "at": 3.6,
+          "clip": "Walk_In_Place",
+          "fade": 0.16,
+          "loop": true
+        },
+        {
+          "at": 5.84,
+          "clip": "Stand",
+          "fade": 0.16,
+          "loop": false
+        },
+        {
+          "at": 11.6,
+          "clip": "Jump_Roll",
+          "fade": 0,
+          "loop": false
+        },
+        {
+          "at": 13.4,
+          "clip": "Stand",
+          "fade": 0.12,
+          "loop": false
+        },
+        {
+          "at": 14,
+          "clip": "Head_Turn",
+          "fade": 0.12,
+          "loop": false
+        },
+        {
+          "at": 17.2,
+          "clip": "Stand",
+          "fade": 0.16,
+          "loop": false
+        },
+        {
+          "at": 21.4,
+          "clip": "Hand_Signal",
+          "fade": 0.12,
+          "loop": false
+        },
+        {
+          "at": 25.0,
+          "clip": "Stand",
+          "fade": 0.16,
+          "loop": false
+        }
+      ]
+    },
+    {
+      "id": "relay",
+      "cast": "relay",
+      "path": [
+        [
+          0,
+          0.0,
+          0,
+          0,
+          0
+        ],
+        [
+          1.6,
+          0.0,
+          0,
+          0,
+          0
+        ],
+        [
+          2.8,
+          0.0,
+          0,
+          0,
+          90
+        ],
+        [
+          6.0,
+          0.0,
+          0,
+          0,
+          90
+        ],
+        [
+          7.2,
+          0.0,
+          0,
+          0,
+          180
+        ],
+        [
+          8,
+          0.0,
+          0,
+          0,
+          180
+        ],
+        [
+          9.2,
+          0.0,
+          0,
+          0,
+          270
+        ],
+        [
+          10,
+          0.0,
+          0,
+          0,
+          270
+        ],
+        [
+          11.2,
+          0.0,
+          0,
+          0,
+          360
+        ]
+      ],
+      "ease": "smooth",
+      "clips": [
+        {
+          "at": 0,
+          "clip": "Stand",
+          "fade": 0,
+          "loop": false
+        },
+        {
+          "at": 3.6,
+          "clip": "Walk_In_Place",
+          "fade": 0.16,
+          "loop": true
+        },
+        {
+          "at": 5.84,
+          "clip": "Stand",
+          "fade": 0.16,
+          "loop": false
+        },
+        {
+          "at": 11.6,
+          "clip": "Jump_Roll",
+          "fade": 0,
+          "loop": false
+        },
+        {
+          "at": 13.4,
+          "clip": "Stand",
+          "fade": 0.12,
+          "loop": false
+        },
+        {
+          "at": 14,
+          "clip": "Head_Turn",
+          "fade": 0.12,
+          "loop": false
+        },
+        {
+          "at": 17.2,
+          "clip": "Stand",
+          "fade": 0.16,
+          "loop": false
+        },
+        {
+          "at": 17.6,
+          "clip": "Hand_Signal",
+          "fade": 0.12,
+          "loop": false
+        },
+        {
+          "at": 21.2,
+          "clip": "Stand",
+          "fade": 0.16,
+          "loop": false
+        }
+      ]
+    },
+    {
+      "id": "mira",
+      "cast": "lead",
+      "path": [
+        [
+          0,
+          1.14,
+          0,
+          0,
+          0
+        ],
+        [
+          1.6,
+          1.14,
+          0,
+          0,
+          0
+        ],
+        [
+          2.8,
+          1.14,
+          0,
+          0,
+          90
+        ],
+        [
+          6.0,
+          1.14,
+          0,
+          0,
+          90
+        ],
+        [
+          7.2,
+          1.14,
+          0,
+          0,
+          180
+        ],
+        [
+          8,
+          1.14,
+          0,
+          0,
+          180
+        ],
+        [
+          9.2,
+          1.14,
+          0,
+          0,
+          270
+        ],
+        [
+          10,
+          1.14,
+          0,
+          0,
+          270
+        ],
+        [
+          11.2,
+          1.14,
+          0,
+          0,
+          360
+        ]
+      ],
+      "ease": "smooth",
+      "clips": [
+        {
+          "at": 0,
+          "clip": "Stand",
+          "fade": 0,
+          "loop": false
+        },
+        {
+          "at": 3.6,
+          "clip": "Walk_In_Place",
+          "fade": 0.16,
+          "loop": true
+        },
+        {
+          "at": 5.84,
+          "clip": "Stand",
+          "fade": 0.16,
+          "loop": false
+        },
+        {
+          "at": 11.6,
+          "clip": "Jump_Roll",
+          "fade": 0,
+          "loop": false
+        },
+        {
+          "at": 13.4,
+          "clip": "Stand",
+          "fade": 0.12,
+          "loop": false
+        },
+        {
+          "at": 14,
+          "clip": "Head_Turn",
+          "fade": 0.12,
+          "loop": false
+        },
+        {
+          "at": 17.2,
+          "clip": "Stand",
+          "fade": 0.16,
+          "loop": false
+        },
+        {
+          "at": 21.4,
+          "clip": "Hand_Signal",
+          "fade": 0.12,
+          "loop": false
+        },
+        {
+          "at": 25.0,
+          "clip": "Stand",
+          "fade": 0.16,
+          "loop": false
+        }
+      ]
+    },
+    {
+      "id": "vibeman",
+      "cast": "vibeman",
+      "path": [
+        [
+          0,
+          2.28,
+          0,
+          0,
+          0
+        ],
+        [
+          1.6,
+          2.28,
+          0,
+          0,
+          0
+        ],
+        [
+          2.8,
+          2.28,
+          0,
+          0,
+          90
+        ],
+        [
+          6.0,
+          2.28,
+          0,
+          0,
+          90
+        ],
+        [
+          7.2,
+          2.28,
+          0,
+          0,
+          180
+        ],
+        [
+          8,
+          2.28,
+          0,
+          0,
+          180
+        ],
+        [
+          9.2,
+          2.28,
+          0,
+          0,
+          270
+        ],
+        [
+          10,
+          2.28,
+          0,
+          0,
+          270
+        ],
+        [
+          11.2,
+          2.28,
+          0,
+          0,
+          360
+        ]
+      ],
+      "ease": "smooth",
+      "clips": [
+        {
+          "at": 0,
+          "clip": "Stand",
+          "fade": 0,
+          "loop": false
+        },
+        {
+          "at": 3.6,
+          "clip": "Walk_In_Place",
+          "fade": 0.16,
+          "loop": true
+        },
+        {
+          "at": 5.84,
+          "clip": "Stand",
+          "fade": 0.16,
+          "loop": false
+        },
+        {
+          "at": 11.6,
+          "clip": "Jump_Roll",
+          "fade": 0,
+          "loop": false
+        },
+        {
+          "at": 13.4,
+          "clip": "Stand",
+          "fade": 0.12,
+          "loop": false
+        },
+        {
+          "at": 14,
+          "clip": "Head_Turn",
+          "fade": 0.12,
+          "loop": false
+        },
+        {
+          "at": 17.2,
+          "clip": "Stand",
+          "fade": 0.16,
+          "loop": false
+        },
+        {
+          "at": 17.6,
+          "clip": "Hand_Signal",
+          "fade": 0.12,
+          "loop": false
+        },
+        {
+          "at": 21.2,
+          "clip": "Stand",
+          "fade": 0.16,
+          "loop": false
+        }
+      ]
+    }
+  ],
+  "shots": [
+    {
+      "at": 0,
+      "label": "Анфас",
+      "eye": [
+        0,
+        1.61,
+        7.0
+      ],
+      "aim": [
+        0,
+        0.92,
+        0
+      ],
+      "ortho": 2.32,
+      "focus": "relay"
+    },
+    {
+      "at": 1.6,
+      "label": "Профиль",
+      "eye": [
+        0,
+        1.61,
+        7.0
+      ],
+      "aim": [
+        0,
+        0.92,
+        0
+      ],
+      "ortho": 2.32,
+      "focus": "relay"
+    },
+    {
+      "at": 3.6,
+      "label": "Шаг на месте",
+      "eye": [
+        0,
+        1.61,
+        7.0
+      ],
+      "aim": [
+        0,
+        0.92,
+        0
+      ],
+      "ortho": 2.32,
+      "focus": "relay"
+    },
+    {
+      "at": 6,
+      "label": "Спина",
+      "eye": [
+        0,
+        1.61,
+        7.0
+      ],
+      "aim": [
+        0,
+        0.92,
+        0
+      ],
+      "ortho": 2.32,
+      "focus": "relay"
+    },
+    {
+      "at": 8,
+      "label": "Второй профиль",
+      "eye": [
+        0,
+        1.61,
+        7.0
+      ],
+      "aim": [
+        0,
+        0.92,
+        0
+      ],
+      "ortho": 2.32,
+      "focus": "relay"
+    },
+    {
+      "at": 10,
+      "label": "Поворот",
+      "eye": [
+        0,
+        1.61,
+        7.0
+      ],
+      "aim": [
+        0,
+        0.92,
+        0
+      ],
+      "ortho": 2.32,
+      "focus": "relay"
+    },
+    {
+      "at": 11.6,
+      "label": "Прыжок и опора",
+      "eye": [
+        0,
+        1.73,
+        7.0
+      ],
+      "aim": [
+        0,
+        1.04,
+        0
+      ],
+      "ortho": 2.48,
+      "focus": "relay"
+    },
+    {
+      "at": 14,
+      "label": "Голова и шея",
+      "eye": [
+        0,
+        1.61,
+        7.0
+      ],
+      "aim": [
+        0,
+        0.92,
+        0
+      ],
+      "ortho": 2.32,
+      "focus": "relay"
+    },
+    {
+      "at": 17.6,
+      "label": "Жест через одного",
+      "eye": [
+        0.11,
+        1.61,
+        7.0
+      ],
+      "aim": [
+        0.11,
+        0.92,
+        0
+      ],
+      "ortho": 2.54,
+      "focus": "relay"
+    },
+    {
+      "at": 21.4,
+      "label": "Ответный жест",
+      "eye": [
+        0.11,
+        1.61,
+        7.0
+      ],
+      "aim": [
+        0.11,
+        0.92,
+        0
+      ],
+      "ortho": 2.54,
+      "focus": "relay"
+    }
+  ],
+  "control_frames": [
+    0,
+    55,
+    80,
+    97,
+    111,
+    190,
+    240,
+    310,
+    315,
+    320,
+    370,
+    478,
+    588
+  ]
+}

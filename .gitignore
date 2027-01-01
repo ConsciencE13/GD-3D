@@ -1,0 +1,12 @@
+__pycache__/
+*.py[cod]
+.godot/
+work/
+.env
+.env.*
+*.part
+
+.venv/
+*.uid
+*.import
+.3dpsx/

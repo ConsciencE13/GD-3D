@@ -1,0 +1,62 @@
+{
+  "version": "0.1",
+  "width": 1280,
+  "height": 720,
+  "fps": 24,
+  "title": "Пихтовая бухта",
+  "set": "environment",
+  "duration": 12,
+  "look": {
+    "skin": "cinema",
+    "msaa": 4,
+    "grade": 0,
+    "dither": 0,
+    "pixel": 1
+  },
+  "actors": [],
+  "shots": [
+    {
+      "at": 0,
+      "eye": [
+        -5.1,
+        3.25,
+        6.75
+      ],
+      "aim": [
+        0.9,
+        0.65,
+        -3.8
+      ],
+      "fov": 43
+    },
+    {
+      "at": 4,
+      "eye": [
+        -0.65,
+        1.56,
+        2.9
+      ],
+      "aim": [
+        0.65,
+        0.74,
+        -5.8
+      ],
+      "fov": 47
+    },
+    {
+      "at": 8,
+      "eye": [
+        5.8,
+        2.3,
+        -14
+      ],
+      "aim": [
+        0.95,
+        0.65,
+        -2.8
+      ],
+      "fov": 39
+    }
+  ],
+  "set_scene": "environment.tscn"
+}

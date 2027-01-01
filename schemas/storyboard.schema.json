@@ -1,0 +1,714 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "3DPSX · Раскадровка 0.1",
+  "$defs": {
+    "source": {
+      "type": "object",
+      "properties": {
+        "file": {
+          "type": "string",
+          "pattern": "\\S"
+        },
+        "version": {
+          "type": "string",
+          "pattern": "\\S"
+        },
+        "origin": {
+          "type": "string",
+          "pattern": "\\S"
+        },
+        "sha256": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
+        },
+        "events": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "pattern": "\\S"
+          },
+          "minItems": 1,
+          "uniqueItems": true
+        },
+        "lines": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string",
+                "pattern": "\\S"
+              },
+              "role": {
+                "type": "string",
+                "pattern": "\\S"
+              },
+              "text": {
+                "type": "string",
+                "pattern": "\\S"
+              }
+            },
+            "required": [
+              "id",
+              "role",
+              "text"
+            ],
+            "additionalProperties": false
+          },
+          "minItems": 0
+        }
+      },
+      "required": [
+        "file",
+        "version",
+        "origin",
+        "sha256",
+        "events",
+        "lines"
+      ],
+      "additionalProperties": false
+    },
+    "vision": {
+      "type": "object",
+      "properties": {
+        "function": {
+          "type": "string",
+          "pattern": "\\S"
+        },
+        "conflict": {
+          "type": "string",
+          "pattern": "\\S"
+        },
+        "subtext": {
+          "type": "string",
+          "pattern": "\\S"
+        },
+        "emotion": {
+          "type": "string",
+          "pattern": "\\S"
+        },
+        "turn": {
+          "type": "string",
+          "pattern": "\\S"
+        },
+        "alternatives": {
+          "type": "string",
+          "pattern": "\\S"
+        },
+        "choice": {
+          "type": "string",
+          "pattern": "\\S"
+        },
+        "visual": {
+          "type": "string",
+          "pattern": "\\S"
+        }
+      },
+      "required": [
+        "function",
+        "conflict",
+        "subtext",
+        "emotion",
+        "turn",
+        "alternatives",
+        "choice",
+        "visual"
+      ],
+      "additionalProperties": false
+    },
+    "blocking": {
+      "type": "object",
+      "properties": {
+        "location": {
+          "type": "string",
+          "pattern": "\\S"
+        },
+        "axis": {
+          "type": "string",
+          "pattern": "\\S"
+        },
+        "paths": {
+          "type": "string",
+          "pattern": "\\S"
+        },
+        "landmarks": {
+          "type": "string",
+          "pattern": "\\S"
+        },
+        "light": {
+          "type": "string",
+          "pattern": "\\S"
+        }
+      },
+      "required": [
+        "location",
+        "axis",
+        "paths",
+        "landmarks",
+        "light"
+      ],
+      "additionalProperties": false
+    },
+    "camera": {
+      "type": "object",
+      "properties": {
+        "size": {
+          "type": "string",
+          "pattern": "\\S"
+        },
+        "angle": {
+          "type": "string",
+          "pattern": "\\S"
+        },
+        "position": {
+          "type": "string",
+          "pattern": "\\S"
+        },
+        "lens": {
+          "type": "string",
+          "pattern": "\\S"
+        },
+        "movement": {
+          "type": "string",
+          "pattern": "\\S"
+        },
+        "composition": {
+          "type": "string",
+          "pattern": "\\S"
+        },
+        "focus": {
+          "type": "string",
+          "pattern": "\\S"
+        }
+      },
+      "required": [
+        "size",
+        "angle",
+        "position",
+        "lens",
+        "movement",
+        "composition",
+        "focus"
+      ],
+      "additionalProperties": false
+    },
+    "actor": {
+      "type": "object",
+      "properties": {
+        "role": {
+          "type": "string",
+          "pattern": "\\S"
+        },
+        "position": {
+          "type": "string",
+          "pattern": "\\S"
+        },
+        "pose": {
+          "type": "string",
+          "pattern": "\\S"
+        },
+        "gaze": {
+          "type": "string",
+          "pattern": "\\S"
+        },
+        "face": {
+          "type": "string",
+          "pattern": "\\S"
+        },
+        "gesture": {
+          "type": "string",
+          "pattern": "\\S"
+        },
+        "motion": {
+          "type": "string",
+          "pattern": "\\S"
+        },
+        "interaction": {
+          "type": "string",
+          "pattern": "\\S"
+        }
+      },
+      "required": [
+        "role",
+        "position",
+        "pose",
+        "gaze",
+        "face",
+        "gesture",
+        "motion",
+        "interaction"
+      ],
+      "additionalProperties": false
+    },
+    "panel": {
+      "type": "object",
+      "properties": {
+        "frame": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "file": {
+          "type": "string",
+          "pattern": "\\S"
+        },
+        "kind": {
+          "type": "string",
+          "enum": [
+            "drawing",
+            "3d"
+          ]
+        },
+        "region": {
+          "type": "string",
+          "enum": [
+            "full",
+            "TL",
+            "TR",
+            "BL",
+            "BR"
+          ]
+        }
+      },
+      "required": [
+        "frame",
+        "file",
+        "kind",
+        "region"
+      ],
+      "additionalProperties": false
+    },
+    "sound": {
+      "type": "object",
+      "properties": {
+        "pause": {
+          "type": "string",
+          "pattern": "\\S"
+        },
+        "reaction": {
+          "type": "string",
+          "pattern": "\\S"
+        },
+        "ambience": {
+          "type": "string",
+          "pattern": "\\S"
+        },
+        "music": {
+          "type": "string",
+          "pattern": "\\S"
+        },
+        "dialogue": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "line": {
+                "type": "string",
+                "pattern": "\\S"
+              },
+              "start": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "end": {
+                "type": "integer",
+                "minimum": 1
+              }
+            },
+            "required": [
+              "line",
+              "start",
+              "end"
+            ],
+            "additionalProperties": false
+          },
+          "minItems": 0
+        }
+      },
+      "required": [
+        "pause",
+        "reaction",
+        "ambience",
+        "music",
+        "dialogue"
+      ],
+      "additionalProperties": false
+    },
+    "production": {
+      "type": "object",
+      "properties": {
+        "rig": {
+          "type": "string",
+          "pattern": "\\S"
+        },
+        "evidence": {
+          "type": "string",
+          "pattern": "\\S"
+        },
+        "models": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "pattern": "\\S"
+          },
+          "minItems": 0
+        },
+        "animation": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "pattern": "\\S"
+          },
+          "minItems": 0
+        },
+        "limits": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "pattern": "\\S"
+          },
+          "minItems": 0
+        },
+        "fallback": {
+          "type": "string",
+          "pattern": "\\S"
+        },
+        "status": {
+          "type": "string",
+          "enum": [
+            "VERIFIED",
+            "PARTIALLY_VERIFIED",
+            "UNVERIFIED",
+            "UNSUPPORTED"
+          ]
+        }
+      },
+      "required": [
+        "rig",
+        "evidence",
+        "models",
+        "animation",
+        "limits",
+        "fallback",
+        "status"
+      ],
+      "additionalProperties": false
+    },
+    "shot": {
+      "type": "object",
+      "properties": {
+        "scene_id": {
+          "type": "string",
+          "pattern": "^SCENE_[0-9]{3,}$"
+        },
+        "shot_id": {
+          "type": "string",
+          "pattern": "^SCENE_[0-9]{3,}_SHOT_[0-9]{3,}$"
+        },
+        "order": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "start": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "duration": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "events": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "pattern": "\\S"
+          },
+          "minItems": 1,
+          "uniqueItems": true
+        },
+        "title": {
+          "type": "string",
+          "pattern": "\\S"
+        },
+        "intent": {
+          "type": "object",
+          "properties": {
+            "purpose": {
+              "type": "string",
+              "pattern": "\\S"
+            },
+            "info": {
+              "type": "string",
+              "pattern": "\\S"
+            },
+            "emotion": {
+              "type": "string",
+              "pattern": "\\S"
+            },
+            "previous": {
+              "type": "string",
+              "pattern": "\\S"
+            },
+            "next": {
+              "type": "string",
+              "pattern": "\\S"
+            }
+          },
+          "required": [
+            "purpose",
+            "info",
+            "emotion",
+            "previous",
+            "next"
+          ],
+          "additionalProperties": false
+        },
+        "camera": {
+          "$ref": "#/$defs/camera"
+        },
+        "actors": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/actor"
+          },
+          "minItems": 0
+        },
+        "space": {
+          "type": "object",
+          "properties": {
+            "location": {
+              "type": "string",
+              "pattern": "\\S"
+            },
+            "objects": {
+              "type": "string",
+              "pattern": "\\S"
+            },
+            "foreground": {
+              "type": "string",
+              "pattern": "\\S"
+            },
+            "middle": {
+              "type": "string",
+              "pattern": "\\S"
+            },
+            "background": {
+              "type": "string",
+              "pattern": "\\S"
+            },
+            "light": {
+              "type": "string",
+              "pattern": "\\S"
+            },
+            "atmosphere": {
+              "type": "string",
+              "pattern": "\\S"
+            }
+          },
+          "required": [
+            "location",
+            "objects",
+            "foreground",
+            "middle",
+            "background",
+            "light",
+            "atmosphere"
+          ],
+          "additionalProperties": false
+        },
+        "timing": {
+          "type": "object",
+          "properties": {
+            "initial": {
+              "type": "string",
+              "pattern": "\\S"
+            },
+            "action": {
+              "type": "string",
+              "pattern": "\\S"
+            },
+            "change": {
+              "type": "string",
+              "pattern": "\\S"
+            },
+            "end": {
+              "type": "string",
+              "pattern": "\\S"
+            },
+            "transition": {
+              "type": "string",
+              "pattern": "\\S"
+            }
+          },
+          "required": [
+            "initial",
+            "action",
+            "change",
+            "end",
+            "transition"
+          ],
+          "additionalProperties": false
+        },
+        "sound": {
+          "$ref": "#/$defs/sound"
+        },
+        "production": {
+          "$ref": "#/$defs/production"
+        },
+        "panels": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/panel"
+          },
+          "minItems": 0
+        }
+      },
+      "required": [
+        "scene_id",
+        "shot_id",
+        "order",
+        "start",
+        "duration",
+        "events",
+        "title",
+        "intent",
+        "camera",
+        "actors",
+        "space",
+        "timing",
+        "sound",
+        "production",
+        "panels"
+      ],
+      "additionalProperties": false
+    },
+    "scene": {
+      "type": "object",
+      "properties": {
+        "scene_id": {
+          "type": "string",
+          "pattern": "^SCENE_[0-9]{3,}$"
+        },
+        "vision": {
+          "$ref": "#/$defs/vision"
+        },
+        "blocking": {
+          "$ref": "#/$defs/blocking"
+        },
+        "shots": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/shot"
+          },
+          "minItems": 1
+        }
+      },
+      "required": [
+        "scene_id",
+        "vision",
+        "blocking",
+        "shots"
+      ],
+      "additionalProperties": false
+    },
+    "handoff": {
+      "type": "object",
+      "properties": {
+        "target": {
+          "type": "string",
+          "pattern": "\\S"
+        },
+        "owner": {
+          "type": "string",
+          "pattern": "\\S"
+        },
+        "review": {
+          "type": "string",
+          "pattern": "\\S"
+        },
+        "checks": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "pattern": "\\S"
+          },
+          "minItems": 1
+        },
+        "open": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "pattern": "\\S"
+          },
+          "minItems": 0
+        }
+      },
+      "required": [
+        "target",
+        "owner",
+        "review",
+        "checks",
+        "open"
+      ],
+      "additionalProperties": false
+    }
+  },
+  "type": "object",
+  "properties": {
+    "version": {
+      "type": "string",
+      "enum": [
+        "0.1"
+      ]
+    },
+    "revision": {
+      "type": "integer",
+      "minimum": 1
+    },
+    "title": {
+      "type": "string",
+      "pattern": "\\S"
+    },
+    "fps": {
+      "type": "integer",
+      "minimum": 1
+    },
+    "total_frames": {
+      "type": "integer",
+      "minimum": 1
+    },
+    "source": {
+      "$ref": "#/$defs/source"
+    },
+    "scenes": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/scene"
+      },
+      "minItems": 1
+    },
+    "retired": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "pattern": "^SCENE_[0-9]{3,}(_SHOT_[0-9]{3,})?$"
+      },
+      "minItems": 0,
+      "uniqueItems": true
+    },
+    "handoff": {
+      "$ref": "#/$defs/handoff"
+    }
+  },
+  "required": [
+    "version",
+    "revision",
+    "title",
+    "fps",
+    "total_frames",
+    "source",
+    "scenes",
+    "retired",
+    "handoff"
+  ],
+  "additionalProperties": false
+}

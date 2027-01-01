@@ -1,0 +1,11 @@
+{
+  "version": "1.0",
+  "contacts": [
+    {"id":"lead-left", "actor":"lead", "joint":"Boot.L", "start":0.36, "end":0.68, "tolerance_m":0.01},
+    {"id":"lead-right", "actor":"lead", "joint":"Boot.R", "start":0.92, "end":1.16, "tolerance_m":0.01},
+    {"id":"visitor-left", "actor":"visitor", "joint":"Boot.L", "start":0.36, "end":0.68, "tolerance_m":0.01},
+    {"id":"visitor-right", "actor":"visitor", "joint":"Boot.R", "start":0.92, "end":1.16, "tolerance_m":0.01},
+    {"id":"lead-grip", "actor":"lead", "joint":"Hand.R", "start":1.76, "end":2.16, "tolerance_m":0.01, "target":[-0.675,1.2,0.355]},
+    {"id":"visitor-grip", "actor":"visitor", "joint":"Hand.R", "start":1.76, "end":2.16, "tolerance_m":0.01, "target":[0.425,1.2,0.355]}
+  ]
+}

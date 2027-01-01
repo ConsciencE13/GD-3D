@@ -1,0 +1,139 @@
+{
+  "schema": 1,
+  "height_m": 1.7,
+  "body": {
+    "t_pose": [
+      122,
+      89,
+      550,
+      976,
+      1040
+    ],
+    "outer_arm_y": 294,
+    "widths": {
+      "shoulder": [
+        258,
+        458,
+        642
+      ],
+      "waist": [
+        439,
+        487,
+        612
+      ],
+      "hip": [
+        535,
+        445,
+        650
+      ],
+      "hem": [
+        641,
+        421,
+        671
+      ],
+      "knee": [
+        772,
+        470,
+        525
+      ],
+      "ankle": [
+        954,
+        482,
+        517
+      ]
+    },
+    "dress_y": [
+      312,
+      350,
+      439,
+      535,
+      641,
+      662
+    ],
+    "side_axis": [
+      1780,
+      104,
+      840
+    ],
+    "side_depth": {
+      "waist": [
+        378,
+        1717,
+        1793
+      ],
+      "hip": [
+        464,
+        1711,
+        1829
+      ]
+    }
+  },
+  "head": {
+    "face_x": 350,
+    "rows": [
+      142,
+      194,
+      254,
+      279,
+      316,
+      346,
+      397
+    ],
+    "eyes": [
+      312,
+      389
+    ],
+    "mouth": [
+      312,
+      389
+    ],
+    "hair_edges": [
+      284,
+      417
+    ],
+    "side_axis": [
+      1314,
+      142,
+      397
+    ],
+    "profile_x": [
+      1226,
+      1225,
+      1205,
+      1220,
+      1225
+    ]
+  },
+  "style": {
+    "hair": "#d69e65",
+    "hair_root": "#81522e",
+    "skin": "#ebad85",
+    "fabric": "#ddad8c",
+    "garment": "sheet",
+    "pendant": true,
+    "planes": 0.59,
+    "photo_weight": 0.16,
+    "photo_root_samples": []
+  },
+  "shape": {
+    "jaw_width": 1,
+    "nose_projection": 1,
+    "lip_projection": 1,
+    "chin_mm": 0,
+    "eye_spacing": 1,
+    "smile_corner_px": -0.6,
+    "lower_lid_lift": 1.1,
+    "teeth_show": 1.35,
+    "cheek_lift": 1.5,
+    "hair_length": 1,
+    "hair_opening_mm": 0,
+    "head_width": 1,
+    "head_length": 1,
+    "arm_girth": 1,
+    "leg_girth": 1,
+    "shoulder_width": 1,
+    "waist_width": 1,
+    "hip_width": 1,
+    "torso_depth": 1
+  }
+}
