@@ -105,6 +105,13 @@ class Modules(unittest.TestCase):
         self.assertIn("scripts/portrait/build.py",graph["scripts/design_face.py"])
         self.assertIn("scripts/rig_schema.py",graph["scripts/rig.py"])     # from . import
 
+    def test_since_without_git_says_so(self):
+        with tempfile.TemporaryDirectory() as d, patch.object(release, "ROOT", Path(d)), \
+                patch.object(release, "resolve", return_value={}), patch.object(release, "names", return_value=[]), \
+                patch.dict(os.environ, {"GIT_CEILING_DIRECTORIES": str(Path(d).parent)}), \
+                self.assertRaisesRegex(ValueError, "репозитори"):
+            release.release("HEAD")
+
     def test_no_old_runtime(self):
         root = route.ROOT
         self.assertTrue(80 <= len((root/"SKILL.md").read_text("utf8").splitlines()) <= 150)

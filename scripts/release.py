@@ -78,8 +78,14 @@ def affected(changed, modules):
 
 
 def git(*args):
-    return subprocess.run(["git", *args], cwd=ROOT, check=True, capture_output=True,
-                          encoding="utf-8").stdout
+    try:
+        return subprocess.run(["git", *args], cwd=ROOT, check=True, capture_output=True,
+                              encoding="utf-8", errors="replace").stdout
+    except FileNotFoundError as exc:
+        raise ValueError("--since: не найдена программа git") from exc
+    except subprocess.CalledProcessError as exc:
+        raise ValueError(f"--since работает в репозитории Git, где есть такая точка отсчёта. git ответил: "
+                         f"{exc.stderr.strip().splitlines()[-1] if exc.stderr.strip() else exc.returncode}") from exc
 
 
 def verify_bumps(changed, old, modules):
