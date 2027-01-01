@@ -79,11 +79,23 @@ def hermite(t, span, a, b, ma, mb):
     return min(max(value, min(a, b)), max(a, b))  # Rounding only. The curve itself is monotone.
 
 
+def upright(meta):
+    """Отказать до разметки и съёмки: такой дубль reel_export.py encode всё равно не примет."""
+    width, height = meta["size"]
+    if meta.get("rotation"):
+        raise ValueError(f"Ролик повёрнут метаданными на {meta['rotation']}°, дубль по нему ляжет боком. "
+                         "Сохрани прямую копию (например, ffmpeg -i ролик.mp4 копия.mp4) и разметь заново уже её")
+    if width % 2 or height % 2:
+        raise ValueError(f"Кадр нечётного размера {width}x{height}, такой дубль не закодировать. "
+                         "Обрежь копию ролика до чётных сторон и разметь заново уже её")
+
+
 def bake(meta, plan):
     error = next(Draft202012Validator(SCHEMA).iter_errors(plan), None)
     if error:
         raise ValueError(f"{error.json_path}: {error.message}")
     ts, end = clock(meta)
+    upright(meta)
     n, cuts = len(ts), meta["cuts"]
     shot = [bisect_right(cuts, i) for i in range(n)]
     values = {}

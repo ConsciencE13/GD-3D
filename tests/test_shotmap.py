@@ -1,6 +1,7 @@
 from fractions import Fraction as F
 import json
 from pathlib import Path
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -84,6 +85,27 @@ class ShotMap(unittest.TestCase):
         for keys in [[[1,1],[4,2]], [[1,1],[1,1]], [[8,0]], [[0,1],[1,2,3]], [[0,float("nan")]]]:
             with self.subTest(keys=keys), self.assertRaises(ValueError):
                 shotmap.bake(meta(),dict(version=1,tracks={"id":[dict(keys=keys)]}))
+
+    def test_bake_makes_folder_and_refuses_turned_video(self):
+        plan = dict(version=1, tracks={"a": [dict(keys=[[0, 1]])]})
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            (root/"plan.json").write_text(json.dumps(plan), "utf-8")
+            def bake(name, dest, **row):
+                (root/name).mkdir()
+                (root/name/"timing.json").write_text(json.dumps(dict(meta(), **row)), "utf-8")
+                return subprocess.run([sys.executable, "-B", str(ROOT/"scripts/shotmap.py"), "bake", str(root/name),
+                                       str(root/"plan.json"), str(dest)], capture_output=True, encoding="utf-8")
+            done = bake("ok", root/"new"/"deeper"/"blocking.json")
+            self.assertEqual(done.returncode, 0, done.stderr)
+            self.assertTrue((root/"new/deeper/blocking.json").is_file())
+            # Отказ до съёмки и без пустой папки: encode всё равно не примет повёрнутые или нечётные кадры.
+            for name, row, word in (("turned", dict(rotation=90), "повёрнут"), ("flipped", dict(rotation=-180), "повёрнут"),
+                                    ("odd", dict(size=[127, 96]), "нечётн")):
+                done = bake(name, root/name/"out"/"blocking.json", **row)
+                self.assertEqual(done.returncode, 1, name)
+                self.assertIn(word, done.stderr)
+                self.assertFalse((root/name/"out").exists(), name)
 
     def test_invalid_clock(self):
         for row in (dict(duration="1/5"),dict(cuts=[3,3]),dict(cut_source="suggested"),
