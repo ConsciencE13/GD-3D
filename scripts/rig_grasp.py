@@ -5,7 +5,11 @@
 по настоящей сетке, а не по костям. Результат: запись для hands.json.
 
   python -B scripts/rig_grasp.py flip --box 50 22 96 --out flip.json
-  python -B scripts/rig_grasp.py flip --box 50 22 96 --save PROJECT      # добавить в PROJECT/hands.json
+  python -B scripts/rig_grasp.py remote --box 45 20 160 --save PROJECT   # добавить в PROJECT/hands.json
+
+Если подушечка дальше 2.5 мм от предмета или палец входит в него глубже 3 мм, отчёт перечисляет это в
+problems, код выхода 2, а --save ничего не пишет. --force сохраняет такой хват, --replace заменяет форму
+с тем же именем в проекте.
 
 Оси правой кисти: пальцы -X, тыл +Y, большой палец +Z. Предмет лежит на ладони, длина по Z.
 """
@@ -13,8 +17,10 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 from pathlib import Path
 import sys
+import tempfile
 
 import numpy as np
 
@@ -24,6 +30,7 @@ import rig_levels as levels
 FINGERS = ("Thumb", "Index", "Middle", "Ring", "Little")
 PALM = -17.5          # мм: ладонь кисти 180 мм у середины пясти
 LIMITS = dict(flex=(-15, 95), yaw=(-14, 14), roll=(-12, 12), pip=(0, 108), dip=(0, 72))
+PAD_GAP, DEEP = 2.5, -3.   # мм: дальше подушечка висит, глубже палец проходит сквозь предмет
 
 
 def turn(axis, angle):
@@ -207,6 +214,28 @@ def record(hand, bones, report, i, x, centre, half, tilt):
                         pad=[round(float(v), 1) for v in pad[0]], angles=[round(float(v), 1) for v in x])
 
 
+def problems(report):
+    """Что в хвате не так, словами и миллиметрами. Пусто: все подушечки на предмете."""
+    found = []
+    for name, row in report.items():
+        if abs(row["pad_gap_mm"]) > PAD_GAP:
+            found.append(f"{name}: подушечка не касается предмета, зазор {abs(row['pad_gap_mm'])} мм")
+        if row["deepest_mm"] < DEEP:
+            found.append(f"{name}: палец входит в предмет на {-row['deepest_mm']} мм")
+    return found
+
+
+def write(path, book):
+    """Целиком или никак: рядом временный файл, затем замена."""
+    handle, temporary = tempfile.mkstemp(prefix=".hands-", suffix=".tmp", dir=path.parent)
+    try:
+        with os.fdopen(handle, "w", encoding="utf8") as stream:
+            json.dump(book, stream, ensure_ascii=False, indent=1)
+        os.replace(temporary, path)
+    finally:
+        Path(temporary).unlink(missing_ok=True)
+
+
 def quaternion(m):
     """xyzw, w >= 0."""
     w = np.sqrt(max(0., 1+np.trace(m)))/2
@@ -235,27 +264,45 @@ def main():
     group = parser.add_mutually_exclusive_group(required=True)
     group.add_argument("--out", type=Path)
     group.add_argument("--save", type=Path, metavar="PROJECT")
+    parser.add_argument("--replace", action="store_true", help="заменить форму с тем же именем в PROJECT/hands.json")
+    parser.add_argument("--force", action="store_true", help="сохранить хват, даже если в нём есть problems")
     args = parser.parse_args()
     if not args.name.isidentifier() or args.name == "note":
         raise ValueError("Имя формы: латинские буквы, цифры и подчёркивание")
-    k = 180/args.hand
-    item, report = solve([v*k for v in args.box], args.over, [v*k for v in args.shift], thumb=args.thumb, lean=args.lean)
+    if args.hand <= 0:
+        raise ValueError("--hand: длина кисти в миллиметрах")
+    # Всё, что известно до расчёта, проверяется сразу: он идёт около минуты.
     if args.out:
-        with args.out.open("x", encoding="utf8") as stream:
-            json.dump({args.name: item}, stream, ensure_ascii=False, indent=1)
+        if args.out.exists():
+            raise ValueError(f"Файл уже есть: {args.out}")
+        path, book = args.out, {}
     else:
-        path = args.save/"hands.json"
-        book = json.loads(path.read_text(encoding="utf8"))
         if args.name in levels.hand_book():
             raise ValueError("Это имя занято встроенной формой")
-        book[args.name] = item
-        path.write_text(json.dumps(book, ensure_ascii=False, indent=1), encoding="utf8")
-    return dict(name=args.name, fingers=report)
+        path = args.save/"hands.json"
+        book = json.loads(path.read_text(encoding="utf8"))
+        if args.name in book and not args.replace:
+            raise ValueError(f"Форма {args.name} уже есть в {path}. Другое имя или --replace")
+    k = 180/args.hand
+    item, report = solve([v*k for v in args.box], args.over, [v*k for v in args.shift], thumb=args.thumb, lean=args.lean)
+    found = problems(report)
+    saved = bool(args.out) or args.force or not found
+    if saved:
+        write(path, {**book, args.name: item})
+    return dict(name=args.name, saved=saved, problems=found, fingers=report), 2 if found and not args.force else 0
+
+
+def run():
+    """Код выхода: 0 хват годен или принят через --force, 2 в нём есть problems."""
+    result, code = main()
+    print(json.dumps(result, ensure_ascii=False))
+    return code
 
 
 if __name__ == "__main__":
-    sys.stdout.reconfigure(encoding="utf-8", errors="backslashreplace")
+    for stream in (sys.stdout, sys.stderr):
+        stream.reconfigure(encoding="utf-8", errors="backslashreplace")
     try:
-        print(json.dumps(main(), ensure_ascii=False))
+        sys.exit(run())
     except (OSError, ValueError, KeyError) as error:
         raise SystemExit(f"rig_grasp: {error}") from None
