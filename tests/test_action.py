@@ -5,6 +5,8 @@ import re
 import sys
 import tempfile
 import unittest
+from unittest.mock import patch
+import threading
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT/"scripts"))
@@ -89,6 +91,19 @@ class Action(unittest.TestCase):
         text = "".join(p.read_text("utf8") for p in (ROOT/"subskills/action").rglob("*.md"))
         for name in set(re.findall(r"(?:scripts|references)/[a-z_]+\.(?:py|md)", text)):
             self.assertTrue((ROOT/name).is_file() or (ROOT/"subskills/action"/name).is_file(), name)
+
+    def test_two_movies_are_encoded_at_once(self):
+        """Оба кодирования должны идти вместе: барьер не пройдёт, если их запускать по очереди."""
+        meet, seen = threading.Barrier(2, timeout=5), []
+
+        def fake(script, *args):
+            meet.wait()
+            seen.append(Path(args[3]).name)
+
+        with patch.object(action, "call", fake):
+            action.encodes(Path("ledger"), Path("out"), Path("clip.mp4"))
+        self.assertEqual(sorted(seen), ["pairs.mp4", "take.mp4"])
+
 
 
 if __name__ == "__main__":

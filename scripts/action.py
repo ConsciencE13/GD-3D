@@ -10,6 +10,7 @@ NEW это новая папка: staging.json, fit.json, blocking.json, scene/,
 from __future__ import annotations
 
 import argparse
+from concurrent.futures import ThreadPoolExecutor
 import json
 import os
 from pathlib import Path
@@ -38,6 +39,13 @@ def call(script, *args, accept=(0,)):
         return json.loads(text)
     except json.JSONDecodeError:
         return text.splitlines()[-1] if text else ""
+
+
+def encodes(ledger, out, clip):
+    """take.mp4 и, если есть исходник, pairs.mp4 разом: это два независимых процесса."""
+    jobs = [(out/"take.mp4",)] + ([(out/"pairs.mp4", "--pair", clip)] if clip else [])
+    with ThreadPoolExecutor(len(jobs)) as pool:
+        list(pool.map(lambda job: call("reel_export.py", "encode", ledger, out/"take.rgb", *job), jobs))
 
 
 def advice(fit, deck):
@@ -143,14 +151,13 @@ def main(argv=None):
     film = call("take.py", "render", scene, out/"take.rgb", "--png", out/"png", *(["--frames", *args.frames] if args.frames else []))
     report["frames"] = film["frames"]
     if film["ready_for_encode"]:
-        call("reel_export.py", "encode", args.ledger.resolve(), out/"take.rgb", out/"take.mp4")
-        if args.clip:
-            call("reel_export.py", "encode", args.ledger.resolve(), out/"take.rgb", out/"pairs.mp4", "--pair", args.clip.resolve())
+        encodes(args.ledger.resolve(), out, args.clip and args.clip.resolve())
     return dict(report, visual_review="pending"), 0
 
 
 if __name__ == "__main__":
-    sys.stdout.reconfigure(encoding="utf-8", errors="backslashreplace")
+    for stream in (sys.stdout, sys.stderr):
+        stream.reconfigure(encoding="utf-8", errors="backslashreplace")
     try:
         result, code = main()
     except (OSError, ValueError, KeyError) as error:

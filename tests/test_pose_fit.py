@@ -170,6 +170,16 @@ class PoseFit(unittest.TestCase):
         self.assertLess(report["body_px"], 9)
         self.assertLess(max(report["foot_gap_mm"]), 10)
 
+    def test_batch_equals_key_by_key(self):
+        """Пачка строк с разными ключами даёт ровно те же невязки, что расчёт по одной."""
+        model, n = self.model, len(self.model.frames)
+        keys = np.repeat(np.arange(n), 3)
+        rows = self.x[keys]+np.random.default_rng(1).normal(0, .03, (len(keys), fit.SIZE))
+        feet = np.tile(self.feet, (len(keys), 1, 1))
+        batch = model.residual(rows, feet, keys)
+        single = np.concatenate([model.residual(rows[k:k+1], self.feet, i) for k, i in enumerate(keys)])
+        np.testing.assert_allclose(batch, single, rtol=0, atol=1e-9)
+
     def test_bad_marks_are_refused(self):
         rest, parents = fit.skeleton(None, None)
         with self.assertRaisesRegex(ValueError, "неизвестная точка"):

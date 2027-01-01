@@ -2,6 +2,7 @@
 """Play a take staged over a video reference: blocking.json channels in, exact RGB frames out."""
 from __future__ import annotations
 import argparse
+from concurrent.futures import ThreadPoolExecutor
 import json
 import math
 import os
@@ -395,8 +396,18 @@ def launch(project, tmp, job, frames=0, size=0):
                 "--position", "-8192,-8192", "--rendering-driver",
                 os.getenv("GDPSX_DRIVER", "opengl3_angle" if gd.WIN else "opengl3")]
     cmd += ["--", "--take-job", path.as_posix()]
+    # Съёмке нужен кэш шейдеров от прошлых запусков, расчёт поз их не компилирует.
+    shoot = lambda env: watch(project, tmp, job, cmd, env, frames, size)
+    return shoot(gd.profile_env(tmp)) if job["mode"] == "check" else gd.rendering(tmp, binary, shoot)
+
+
+def watch(project, tmp, job, cmd, env, frames, size):
+    """Дождаться движка и разобрать журнал. Повтор начинает с чистого места."""
+    for old in (job.get("rgb"), job.get("report")):
+        if old:
+            Path(old).unlink(missing_ok=True)
     with (tmp/"console.log").open("wb") as stream, \
-            gd._spawn([str(v) for v in cmd], cwd=project, env=gd.profile_env(tmp), stdout=stream,
+            gd._spawn([str(v) for v in cmd], cwd=project, env=env, stdout=stream,
                       stderr=subprocess.STDOUT, **gd.hidden()) as proc:
         done, moved, shown = 0, time.monotonic(), time.monotonic()
         try:
@@ -489,6 +500,17 @@ def frame_list(items, count):
     return out
 
 
+def export_png(raw, folder, chosen, w, h):
+    """Кадры RGB8 в PNG теми же байтами, что по одному: сжатие идёт в нескольких потоках."""
+    from PIL import Image
+    workers = min(8, os.cpu_count() or 1)
+    def save(row):
+        Image.frombytes("RGB", (w, h), row[1]).save(folder/f"{row[0]:05d}.png")
+    with raw.open("rb") as stream, ThreadPoolExecutor(workers) as pool:
+        for start in range(0, len(chosen), workers):        # В памяти не больше одного кадра на поток.
+            list(pool.map(save, [(i, stream.read(w*h*3)) for i in chosen[start:start+workers]]))
+
+
 def render(project, dest, frames=None, width=None, png=None):
     doc, stage, _ = load(project)
     chosen = frame_list(frames, len(doc["pts"]))
@@ -509,11 +531,8 @@ def render(project, dest, frames=None, width=None, png=None):
         data = launch(project, tmp, job, len(chosen), size)
         need(raw.stat().st_size == size*len(chosen), "Неполный файл RGB")
         if png:
-            from PIL import Image
             png.mkdir()
-            with raw.open("rb") as stream:
-                for i in chosen:
-                    Image.frombytes("RGB", (w, h), stream.read(size)).save(png/f"{i:05d}.png")
+            export_png(raw, png, chosen, w, h)
         raw.rename(dest)
     full = len(chosen) == len(doc["pts"]) and [w, h] == doc["size"]
     report = dict(frames=chosen, size=[w, h], pts=[doc["pts"][i] for i in chosen], source_sha256=doc["source_sha256"],

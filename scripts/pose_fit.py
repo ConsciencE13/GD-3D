@@ -193,20 +193,20 @@ class Model:
         return np.stack([.5+self.focal*q[..., 0]/depth/self.aspect, .5-self.focal*q[..., 1]/depth], -1)
 
     def residual(self, x, feet, i):
-        """Невязки одного ключа для пачки параметров [B, SIZE]."""
+        """Невязки пачки параметров [B, SIZE]. i: номер ключа или массив номеров, по одному на строку."""
         at, turn, _ = self.skeleton(x)
         out = []
         if self.deck:
             out = [(at["Boot."+side]-self.deck_at(x, feet[..., k, :]))/.012 for k, side in enumerate("LR")]
-        miss = (self.draw(x, at, turn, self.seen[i])-self.seen[i])*[self.aspect, 1]/.010*self.trust[i][:, None]
+        miss = (self.draw(x, at, turn, self.seen[i])-self.seen[i])*[self.aspect, 1]/.010*self.trust[i][..., None]
         miss = np.nan_to_num(miss)
         out.append((np.sign(miss)*np.sqrt(2*(np.sqrt(1+miss**2/9)-1))*3).reshape(len(x), -1))      # грубая точка не тянет всю позу
         angle = x[:, :ANGLES]
         out += [(angle-REST)*CALM/22, np.maximum(angle-HIGH, 0)/2, np.maximum(LOW-angle, 0)/2]
-        out.append((x[:, AT["hips"]][:, :1]-self.yaw[i])/14)
+        out.append((x[:, AT["hips"]][:, :1]-np.reshape(self.yaw[i], (-1, 1)))/14)
         out.append(self.face_miss(turn, self.face[i])/5)
         if self.deck:
-            out.append((x[:, AT["deck"]][:, :1]-self.deck_yaw[i])/30)
+            out.append((x[:, AT["deck"]][:, :1]-np.reshape(self.deck_yaw[i], (-1, 1)))/30)
         return np.concatenate(out, 1)
 
     def start(self):
@@ -242,7 +242,7 @@ class Model:
             speed = np.diff(x, axis=0)/gaps[:, None]
             return np.diff(speed, axis=0)*stiff*6
         def value(x, v):
-            r = sum(float((self.residual(x[i:i+1], spots(v), i)**2).sum()) for i in range(n))
+            r = sum(float((row**2).sum()) for row in self.residual(x, spots(v), np.arange(n)))
             return r+float((bend(x)**2).sum())+(float((((v-home[:, [0, 2]].ravel())/.10)**2).sum()) if nf else 0)
         smooth = np.zeros((max(n-2, 0), n))
         for k in range(n-2):
@@ -250,12 +250,17 @@ class Model:
         damp, best = 1., value(x, v)
         for _ in range(rounds):
             h, g = np.zeros((total, total)), np.zeros(total)
+            # Все ключи и все приращения одним вызовом: строка без приращения и по строке на каждое.
+            m = 1+SIZE+nf
+            step = np.concatenate([np.zeros((1, SIZE)), np.diag(scale*.05), np.zeros((nf, SIZE))])
+            rows = (x[:, None]+step[None]).reshape(n*m, SIZE)
+            spot = None
+            if nf:
+                move = np.concatenate([np.zeros((1+SIZE, nf)), np.eye(nf)*.001])
+                spot = np.tile(np.stack([spots(v+d) for d in move]), (n, 1, 1))
+            res = self.residual(rows, spot, np.repeat(np.arange(n), m)).reshape(n, m, -1)
             for i in range(n):
-                step = np.concatenate([np.diag(scale*.05), np.zeros((nf, SIZE))])
-                move = np.concatenate([np.zeros((SIZE, nf)), np.eye(nf)*.001])
-                f0 = self.residual(x[i:i+1], spots(v), i)[0]
-                spot = np.stack([spots(v+m) for m in move]) if nf else None
-                f1 = self.residual(x[i]+step, spot, i)
+                f0, f1 = res[i, 0], res[i, 1:]
                 jac = ((f1-f0)/np.r_[scale*.05, np.full(nf, .001)][:, None]).T
                 at = np.r_[np.arange(i*SIZE, (i+1)*SIZE), np.arange(n*SIZE, total)]
                 h[np.ix_(at, at)] += jac.T@jac
@@ -388,7 +393,8 @@ def main():
 
 
 if __name__ == "__main__":
-    sys.stdout.reconfigure(encoding="utf-8", errors="backslashreplace")
+    for stream in (sys.stdout, sys.stderr):
+        stream.reconfigure(encoding="utf-8", errors="backslashreplace")
     try:
         print(json.dumps(main(), ensure_ascii=False))
     except (OSError, ValueError, KeyError) as error:

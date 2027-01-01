@@ -51,6 +51,56 @@ def profile_env(root):
             writable_dir(root/key/"Godot"/"app_userdata")
     return env
 
+def _kept_root(binary):
+    """Постоянный профиль съёмки: свой на каждую сборку Godot, вне проекта и навыка. GD3D_PROFILE=off выключает."""
+    chosen=os.getenv("GD3D_PROFILE") or ""
+    if not WIN or chosen.lower()=="off":
+        return None                                 # Не в Windows профиль и так сохраняется между запусками.
+    base=Path(chosen) if chosen else Path(os.environ["LOCALAPPDATA"])/"gd-3d"/"godot"
+    exe=Path(binary).resolve()
+    info=exe.stat()
+    root=(base/f"{exe.stem}-{info.st_size}-{info.st_mtime_ns}").resolve()
+    return None if root.is_relative_to(HOME) else root
+
+def _claim(binary):
+    """Занять профиль: (папка, открытый замок) или None. Замок файловый, система снимает его и после обрыва."""
+    try:
+        root=_kept_root(binary)
+        if root is None:
+            return None
+        import msvcrt
+        for key in ("APPDATA","LOCALAPPDATA"):
+            writable_dir(root/key/"Godot"/"app_userdata")
+        lock=(root/"lock").open("a+b")
+        try:
+            lock.seek(0)
+            msvcrt.locking(lock.fileno(),msvcrt.LK_NBLCK,1)
+        except OSError:
+            lock.close()
+            raise
+        return root,lock
+    except (OSError,KeyError):
+        return None                                 # Занят другой съёмкой или недоступен: молча временный.
+
+def rendering(tmp,binary,work):
+    """work(env) со съёмкой. Кэш шейдеров переживает запуск, TMP и журналы свои у каждого прогона.
+
+    Godot не переживает испорченный кэш, поэтому отказ на сохранённом профиле сбрасывает его
+    и один раз повторяет съёмку на временном. work сам убирает то, что осталось от первой попытки."""
+    env=profile_env(tmp)
+    claim=_claim(binary)
+    if claim is None:
+        return work(env)
+    root,lock=claim
+    try:
+        return work(dict(env,APPDATA=str(root/"APPDATA"),LOCALAPPDATA=str(root/"LOCALAPPDATA")))
+    except ValueError:
+        shutil.rmtree(root/"APPDATA",ignore_errors=True)
+        print("Съёмка с сохранённым кэшем шейдеров не удалась, повторяю без него",file=sys.stderr,flush=True)
+    finally:
+        lock.close()
+    return work(env)
+
 def _spawn(cmd,**kwargs):
     # Don't leave a blocking native error dialog after a failed background job.
     # Only the child inherits this flag. Always propagate a nonzero exit and log.
@@ -315,24 +365,29 @@ def render_stage(args,p,s,count):
             cmd+=["--rendering-method","gl_compatibility","--disable-vsync","--resolution","64x64","--position","-8192,-8192"]
             driver=os.getenv("GDPSX_DRIVER","opengl3_angle" if WIN else "opengl3")
             cmd+=["--rendering-driver",driver]
-        env=profile_env(tmp)
-        limit,progress=100+3*len(times),None
-        if mode!="check":
-            # Долгий рендер допустим, пока кадры идут. Первый кадр ждёт ещё и шейдеры.
-            limit=float(os.getenv("GDPSX_STALL") or 180)
-            need(limit>0,"GDPSX_STALL: нужно положительное число секунд")
-            movie=tmp/"movie.rgb"
-            def progress():
-                if mode=="render":
-                    return movie.stat().st_size//(w*h*3) if movie.exists() else 0
-                return sum(1 for _ in tmp.glob("[0-9]*.png"))
-        log=run(cmd+["--","--gd-job",job.as_posix()],p,timeout=limit,env=env,progress=progress)
-        # Windows restricted tokens may not expose the OS certificate store.
-        # This project uses embedded GLBs and local files for all three offline jobs.
+        def shoot(env):
+            for old in [tmp/"movie.rgb",tmp/"poses.json",*tmp.glob("[0-9]*.png")]:
+                old.unlink(missing_ok=True)
+            limit,progress=100+3*len(times),None
+            if mode!="check":
+                # Долгий рендер допустим, пока кадры идут. Первый кадр ждёт ещё и шейдеры.
+                limit=float(os.getenv("GDPSX_STALL") or 180)
+                need(limit>0,"GDPSX_STALL: нужно положительное число секунд")
+                movie=tmp/"movie.rgb"
+                def progress():
+                    if mode=="render":
+                        return movie.stat().st_size//(w*h*3) if movie.exists() else 0
+                    return sum(1 for _ in tmp.glob("[0-9]*.png"))
+            log=run(cmd+["--","--gd-job",job.as_posix()],p,timeout=limit,env=env,progress=progress)
+            # Windows restricted tokens may not expose the OS certificate store.
+            # This project uses embedded GLBs and local files for all three offline jobs.
+            note="ERROR: Failed to read the root certificate store."
+            checked=log.replace(note,"")
+            if not any(token in log for token in ("GD-PSX_OK ", "GD-3D_OK ")) or re.search(r"(?mi)^(SCRIPT ERROR|SHADER ERROR|ERROR):",checked):
+                raise ValueError("Godot failed: "+log[-2600:])
+            return log
+        log=shoot(profile_env(tmp)) if mode=="check" else rendering(tmp,binary,shoot)
         note="ERROR: Failed to read the root certificate store."
-        checked=log.replace(note,"")
-        if not any(token in log for token in ("GD-PSX_OK ", "GD-3D_OK ")) or re.search(r"(?mi)^(SCRIPT ERROR|SHADER ERROR|ERROR):",checked):
-            raise ValueError("Godot failed: "+log[-2600:])
         rows=read(tmp/"poses.json")
         need(sha(selected)==initial,"Take changed during Godot sampling")
         rows["take_sha256"]=initial
