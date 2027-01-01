@@ -19,7 +19,10 @@ class TransferTests(unittest.TestCase):
         self.p = self.root/"source"
         self.out = self.root/"copy.zip"
         for raw in ["stage.tscn", "film.gd", "project.godot", "set.gd", "cast/lead.glb",
-                    "takes/alternate.json", ".godot/cache", ".env", ".gdpsx-123/movie.rgb"]:
+                    "takes/alternate.json", ".godot/cache", ".env", ".gdpsx-123/movie.rgb",
+                    # Остатки съёмки: брошенные временные папки и сырые кадры рядом с проектом.
+                    ".take-abc/frames.rgb", ".take-abc/job.json", ".toon-abc/report.json", "gdpsx-studio-abc/job.json",
+                    ".gd3d-abc.partial.mp4", "film.rgb", "out/draft.RGB"]:
             path = self.p/raw
             path.parent.mkdir(parents=True, exist_ok=True)
             path.write_text("data")

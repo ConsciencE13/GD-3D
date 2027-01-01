@@ -16,6 +16,8 @@ FORMAT = "gd-psx-project/1"
 REQUIRED = {"project.godot", "cast.json", "take.json", "stage.tscn", "film.gd"}
 SKIP = {".godot", ".git", ".venv", "__pycache__", ".idea", ".vscode", ".ssh", ".aws", ".codex", ".claude"}
 PRIVATE = {"auth.json", "credentials.json", "id_rsa", "id_ed25519", ".npmrc"}
+# Временные папки и файлы команд: после обрыва остаются в проекте и весят гигабайты.
+LEFTOVERS = (".gdpsx-", "gdpsx-studio-", ".stills-", ".take-", ".toon-", ".gd3d-", ".gd-psx-", ".env")
 
 
 def sha(path):
@@ -36,13 +38,13 @@ def name_key(name):
 def members(root):
     for p in sorted(root.iterdir()):
         n = p.name.casefold()
-        if n in SKIP or n.startswith((".gdpsx-", ".stills-", ".env")):
+        if n in SKIP or n.startswith(LEFTOVERS):
             continue
         need(not p.is_symlink() and not getattr(p, "is_junction", lambda: False)()
              and p.resolve() == p, f"Linked path: {p}")
         if p.is_dir():
             yield from members(p)
-        elif n not in PRIVATE and p.suffix.lower() not in {".log", ".pyc", ".key", ".pfx", ".pem"}:
+        elif n not in PRIVATE and p.suffix.lower() not in {".log", ".pyc", ".key", ".pfx", ".pem", ".rgb"}:
             need(p.is_file(), f"Not a file: {p}")
             yield p
 
