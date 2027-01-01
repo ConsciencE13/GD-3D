@@ -25,6 +25,8 @@ import rig_levels
 POINTS = {"head": "Head", "neck": "Neck", "hipL": "Leg.L", "hipR": "Leg.R", "kneeL": "Shin.L", "kneeR": "Shin.R",
           "ankleL": "Boot.L", "ankleR": "Boot.R", "shoulderL": "Arm.L", "shoulderR": "Arm.R",
           "elbowL": "Forearm.L", "elbowR": "Forearm.R", "wristL": "Hand.L", "wristR": "Hand.R"}
+EAR = .043          # м от кости Head (верх шеи) до уровня ушей: там человек ставит точку головы
+HINTS = ("yaw", "deck_yaw", "head_yaw", "head_pitch", "head_roll")
 TRUST = {"head": .7, "neck": .7, "hipL": .6, "hipR": .6, "shoulderL": .7, "shoulderR": .7}
 #        имя, число, спокойное значение, вес спокойного значения, нижний и верхний предел, градусы
 LAYOUT = [("hips", 3, (0, 15, 0), (0, .25, .5), (-400, -50, -45), (400, 75, 45)),
@@ -100,16 +102,25 @@ class Model:
         names = list(POINTS)
         self.extra = {k: np.array(v, float) for k, v in (self.deck or {}).get("points", {}).items()}
         self.names = names+list(self.extra)
+        eyes = [rest[n][1] for n in ("Eye.L", "Eye.R") if n in rest]        # глаза и уши на одной высоте
+        self.ear = np.array([0, np.mean(eyes) if eyes else EAR, 0])
+        self.edges = {k: self.edge(k) for k in self.extra if k.startswith("rail")}
+        self.edges = {k: v for k, v in self.edges.items() if v is not None}
         self.seen = np.full((len(self.frames), len(self.names), 2), np.nan)
         for i, f in enumerate(self.frames):
             for name, at in marks["keys"][str(f)].items():
                 if name in self.names:
                     self.seen[i, self.names.index(name)] = at
-                elif name not in ("yaw", "deck_yaw"):
-                    raise ValueError(f"Кадр {f}: неизвестная точка {name}. Есть: {', '.join(self.names)}, yaw, deck_yaw")
+                elif name not in HINTS:
+                    raise ValueError(f"Кадр {f}: неизвестная точка {name}. Есть: {', '.join((*self.names, *HINTS))}")
         self.trust = np.array([TRUST.get(n, 1.) for n in self.names])
         hint = lambda key: np.array([marks["keys"][str(f)].get(key, np.nan) for f in self.frames], float)
         self.yaw, self.deck_yaw = np.degrees(np.unwrap(np.radians(hint("yaw")))), np.degrees(np.unwrap(np.radians(hint("deck_yaw"))))
+        # Необязательные, NaN там, где не заданы. Известен поворот, а завала нет: глаза держат на одном уровне.
+        face_yaw, roll = hint("head_yaw"), hint("head_roll")
+        self.face = np.stack([face_yaw, hint("head_pitch"), np.where(np.isnan(roll) & np.isfinite(face_yaw), 0, roll)], 1)
+        self.trust = np.tile(self.trust, (len(self.frames), 1))
+        self.trust[np.isfinite(face_yaw), self.names.index("head")] = 1         # поворот известен: точке можно верить
         if np.isnan(self.yaw).any() or (self.deck and np.isnan(self.deck_yaw).any()):
             raise ValueError("На каждом ключе нужна подсказка yaw, а для опоры ещё deck_yaw")
         self.feet = np.array([self.deck["feet"][s] for s in "LR"], float) if self.deck else None
@@ -126,6 +137,51 @@ class Model:
                 turn[name] = turn[parent] if r is None else turn[parent]@r
         return at, turn, local
 
+    def edge(self, name):
+        """Край опоры от хвоста до носа через эту точку. Отметить можно любое видимое место края, не одно и то же."""
+        side, ends = self.extra[name], [v for k, v in self.extra.items() if not k.startswith("rail")]
+        front = max(ends, key=lambda v: v[2], default=None)
+        back = min(ends, key=lambda v: v[2], default=None)
+        if front is None or not back[2] < side[2] < front[2]:
+            return None
+        part = []
+        for end, a in ((back, np.linspace(-.8, 0, 9)[:-1]), (front, np.linspace(0, .8, 9))):
+            s, c = np.sin(np.abs(a)*np.pi/2)[:, None], np.cos(a*np.pi/2)[:, None]      # половина овала
+            part.append(np.concatenate([end[:1]+(side-end)[:1]*c, side[1:2]+(end-side)[1:2]*s*s, side[2:]+(end-side)[2:]*s], 1))
+        return np.concatenate(part)
+
+    def body(self, at, turn):
+        """Точки тела там, где их видит человек: все на суставах, голова на уровне ушей."""
+        return [at[b]+turn[b]@self.ear if n == "head" else at[b] for n, b in POINTS.items()]
+
+    def face_miss(self, turn, face):
+        """На сколько градусов лицо смотрит мимо подсказки: поворот, наклон вниз и завал к правому плечу в сцене. Без подсказки 0."""
+        left, ahead = turn["Head"][..., 0], turn["Head"][..., 2]
+        now = np.degrees(np.stack([np.arctan2(ahead[:, 0], ahead[:, 2]), np.arcsin(np.clip(-ahead[:, 1], -1, 1)),
+                                   np.arcsin(np.clip(left[:, 1], -1, 1))], 1))
+        return np.nan_to_num((now-face+180) % 360-180)
+
+    def deck_at(self, x, v):
+        """Точка опоры из её осей в сцену: v (3,) или по одной на строку x."""
+        return x[:, AT["deck_pos"]]+(spin(x[:, AT["deck"]])@np.broadcast_to(v, (len(x), 3))[..., None])[..., 0]
+
+    def draw(self, x, at, turn, seen):
+        """Где точки видны на кадре, [B, N, 2]. У края берётся место, ближайшее к отметке."""
+        points = self.body(at, turn)+[self.deck_at(x, v) for v in self.extra.values()]
+        drawn = self.project(np.stack(points, 1))
+        seen = np.broadcast_to(seen, drawn.shape)
+        board = spin(x[:, AT["deck"]])
+        for name, line in self.edges.items():
+            k, unit = self.names.index(name), np.array([self.aspect, 1])
+            q = self.project(x[:, None, AT["deck_pos"]]+line@np.swapaxes(board, 1, 2))*unit
+            a, d, p = q[:, :-1], np.diff(q, axis=1), (seen[:, k]*unit)[:, None]
+            t = np.clip(((p-a)*d).sum(-1)/np.maximum((d*d).sum(-1), 1e-12), 0, 1)[..., None]
+            near = a+t*d
+            best = np.argmin(np.nan_to_num(np.linalg.norm(near-p, axis=-1), nan=9), 1)
+            at_edge = near[np.arange(len(x)), best]/unit
+            drawn[:, k] = np.where(np.isnan(at_edge), drawn[:, k], at_edge)
+        return drawn
+
     def project(self, p):
         q = (p-self.eye)@self.view.T
         depth = np.maximum(-q[..., 2], .2)
@@ -133,21 +189,17 @@ class Model:
 
     def residual(self, x, feet, i):
         """Невязки одного ключа для пачки параметров [B, SIZE]."""
-        at, _, _ = self.skeleton(x)
-        points = [at[POINTS[n]] for n in POINTS]
+        at, turn, _ = self.skeleton(x)
         out = []
         if self.deck:
-            board = spin(x[:, AT["deck"]])
-            put = lambda v: x[:, AT["deck_pos"]]+(board@np.broadcast_to(v, (len(x), 3))[..., None])[..., 0]
-            points += [put(v) for v in self.extra.values()]
-            for k, side in enumerate("LR"):
-                out.append((at["Boot."+side]-put(feet[..., k, :]))/.012)
-        miss = (self.project(np.stack(points, 1))-self.seen[i])*[self.aspect, 1]/.010*self.trust[:, None]
+            out = [(at["Boot."+side]-self.deck_at(x, feet[..., k, :]))/.012 for k, side in enumerate("LR")]
+        miss = (self.draw(x, at, turn, self.seen[i])-self.seen[i])*[self.aspect, 1]/.010*self.trust[i][:, None]
         miss = np.nan_to_num(miss)
         out.append((np.sign(miss)*np.sqrt(2*(np.sqrt(1+miss**2/9)-1))*3).reshape(len(x), -1))      # грубая точка не тянет всю позу
         angle = x[:, :ANGLES]
         out += [(angle-REST)*CALM/22, np.maximum(angle-HIGH, 0)/2, np.maximum(LOW-angle, 0)/2]
         out.append((x[:, AT["hips"]][:, :1]-self.yaw[i])/14)
+        out.append(self.face_miss(turn, self.face[i])/5)
         if self.deck:
             out.append((x[:, AT["deck"]][:, :1]-self.deck_yaw[i])/30)
         return np.concatenate(out, 1)
@@ -295,12 +347,12 @@ def main():
             raise ValueError(f"Уже существует: {path}")
     model = Model(*skeleton(args.project, args.actor), json.loads(args.marks.read_text(encoding="utf8")))
     x, feet, cost = model.solve()
-    at, _, _ = model.skeleton(x)
-    board = spin(x[:, AT["deck"]])
-    points = [at[POINTS[n]] for n in POINTS]+[x[:, AT["deck_pos"]]+board@v for v in model.extra.values()]
-    drawn = model.project(np.stack(points, 1))
+    at, turn, _ = model.skeleton(x)
+    points = model.body(at, turn)
+    drawn = model.draw(x, at, turn, model.seen)
     px = np.linalg.norm((drawn-model.seen)*model.marks["size"], axis=2)
-    report = dict(median_px=round(float(np.nanmedian(px)), 1), worst=[], feet=None if feet is None else feet.round(3).tolist(), cost=round(cost, 1),
+    report = dict(median_px=round(float(np.nanmedian(px)), 1), body_px=round(float(np.nanmedian(px[:, :len(POINTS)])), 1),
+                  edges=list(model.edges), worst=[], feet=None if feet is None else feet.round(3).tolist(), cost=round(cost, 1),
                   by_point={n: round(float(np.nanmean(px[:, k])), 1) for k, n in enumerate(model.names) if np.isfinite(px[:, k]).any()})
     # Проекция отрезка не длиннее самой кости. Больше 1: у героя ролика это звено длиннее нашего.
     report["limb_ratio"] = {}
@@ -318,8 +370,10 @@ def main():
     for k in np.argsort(-np.nan_to_num(px).ravel())[:8]:
         i, j = divmod(int(k), px.shape[1])
         report["worst"].append([model.frames[i], model.names[j], round(float(px[i, j]), 1)])
+    if np.isfinite(model.face).any():
+        report["face_miss_deg"] = np.abs(model.face_miss(turn, model.face)).max(0).round(1).tolist()
     if model.deck:
-        slip = [np.linalg.norm(at["Boot."+s]-(x[:, AT["deck_pos"]]+board@feet[k]), axis=1).max()*1000 for k, s in enumerate("LR")]
+        slip = [np.linalg.norm(at["Boot."+s]-model.deck_at(x, feet[k]), axis=1).max()*1000 for k, s in enumerate("LR")]
         report["foot_gap_mm"] = [round(float(v), 1) for v in slip]
     args.out.write_text(json.dumps(staging(model, x, feet, args.role, args.deck), ensure_ascii=False)+"\n", encoding="utf8")
     if args.report:

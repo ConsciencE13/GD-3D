@@ -1,5 +1,5 @@
 {
-  "version": "1.2.0",
+  "version": "1.3.0",
   "goal": "Окружение, масштаб, геометрия и глубина",
   "requires": {
     "godot": 1
@@ -14,7 +14,9 @@
     "recipes/headland.md",
     "references/environment.md",
     "assets/empty/*",
-    "examples/fir_bay/*"
+    "examples/fir_bay/*",
+    "assets/surf/*",
+    "references/surf.md"
   ],
   "match": [
     "окружен",
@@ -33,6 +35,7 @@
     "landscape",
     "room",
     "exterior",
-    "спальн|кухн|пляж|\\bостров"
+    "спальн|кухн|пляж|\\bостров",
+    "серф|волн[аыу]\\b|прибой|\\bsurf"
   ]
 }

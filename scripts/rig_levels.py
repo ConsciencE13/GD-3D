@@ -401,6 +401,10 @@ def audit(project, actor):
         source = [k for k in keys.files if k != "rest"]
         for key in source:
             value = keys[key].copy()
+            if ".translation." in key and "proportions" in info:    # таз пересчитан под длину ног
+                need(info["proportions"] == recipe.get("proportions"), "пропорции в рецепте и сетке различаются")
+                need(key in tracks and np.array_equal(tracks[key][:, 0], value[:, 0]), "изменено время дорожки "+key)
+                continue
             if ".translation." in key:
                 value[:, 1:] = (value[:, 1:].astype(float)*info["scale"]).astype("<f4")
             need(key in tracks and np.array_equal(tracks[key], value), "изменена дорожка "+key)

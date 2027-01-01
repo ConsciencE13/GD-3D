@@ -19,6 +19,7 @@ from pair_head import _part
 import studio_body
 import studio_costume
 import studio_makeup
+import studio_proportions
 import studio_swim
 
 
@@ -213,11 +214,13 @@ def _male_crown(skull, head):
 
 
 class References:
-    def __init__(self, figure, rig="core", outfit="evening", fabric="hibiscus", look=None):
+    def __init__(self, figure, rig="core", outfit="evening", fabric="hibiscus", look=None,
+                 proportions=None):
         self.figure = figure
         self.outfit, self.fabric = outfit, fabric
         self.look = look or ("island" if outfit == "surf" else "natural")
         self.rig = rig
+        self.proportions = studio_proportions.check(proportions) if proportions else None
         self.female = isinstance(studio_body.FIGURES[figure], studio_body.Female)
 
     def build(self, source, alias, spec):
@@ -260,9 +263,14 @@ class References:
             spec["outfit"] = dict(kind="surf", fabric=self.fabric)
         else:
             coat = studio_costume.dress(trunk, coat, self.figure)
+        form = None
+        if self.proportions:
+            form = studio_proportions.Form(self.proportions, report["body_fit"].get("arm_scale", 1.))
         meta = native.write_geometry(source/"base.gdseed", spec, trunk, coat,
                                      report["body_fit"], skull, face, report["head_fit"],
-                                     rig_level=self.rig, finish=finish)
+                                     rig_level=self.rig, finish=finish, form=form)
+        if form:
+            spec.update(proportions=form.values, cm=studio_proportions.stature(form.values, spec["cm"]))
         return spec, meta
 
 
@@ -278,11 +286,15 @@ def main():
     parser.add_argument("--fabric", choices=tuple(studio_swim.PRINTS), default="hibiscus", help="Принт купальника")
     parser.add_argument("--look", choices=("classic", *studio_makeup.LOOKS),
                         help="Макияж и волосы: natural к платью, island к купальнику, classic прежний портрет")
+    parser.add_argument("--proportions", metavar="NAME|FILE.json",
+                        help="Длины звеньев относительно обычных: набор "+", ".join(studio_proportions.PRESETS)
+                             + " или JSON с ключами "+", ".join(studio_proportions.LIMITS))
     args = parser.parse_args()
     if args.outfit == "surf" and not isinstance(studio_body.FIGURES[args.figure], studio_body.Female):
         raise ValueError("Купальник есть только у женских фигур")
     return native.create(args.project.resolve(), args.id or args.figure, None,
-                         references=References(args.figure, args.rig, args.outfit, args.fabric, args.look))
+                         references=References(args.figure, args.rig, args.outfit, args.fabric, args.look,
+                                               studio_proportions.load(args.proportions)))
 
 
 if __name__ == "__main__":

@@ -51,7 +51,7 @@ Godot нет, рендер падает или идёт долго: [запус�
    ```bash
    python3 -B scripts/shotmap.py bake "JOB/ledger" "staging.json" "PROJECT/blocking.json"
    ```
-   Сложное движение тела (серф, танец, бег) не ставь на глаз: разметь суставы на ключах и запусти `scripts/pose_fit.py`. [Поза по точкам](references/pose_fit.md)
+   Сложное движение тела (серф, танец, бег) не ставь на глаз. Это отдельный шаг: подскил [action](subskills/action/SKILL.md), команда `/gd-3d:action`. Он ведёт пропорции, позу, опору, воду и сверку.
    Готовый плеер читает карту сам: камера, поза, IK рук и ног, предмет в кисти, надпись. Каналы: [плеер дубля](references/take_player.md).
    ```bash
    python3 -B scripts/take.py init "PROJECT" "PROJECT/blocking.json"     # затем check и render, см. --help

@@ -218,10 +218,10 @@ def init_project(path,args,refs):
                     "takes":["group","portraits"]}
         if args.ref:
             add_actor(project,"lead",args.ref,refs)
-        if args.set in ("headland","marea"):
+        if args.set in ("headland","marea","surf"):
             location=HOME/("examples" if args.set=="headland" else "assets")/args.set
             for f in location.iterdir():
-                if f.suffix in (".gd",".gdshader"):
+                if f.suffix in (".gd",".gdshader") or f.name=="surf_keys.json":
                     shutil.copyfile(f,project/f.name)
             spec=read(location/"take.json")
             if args.set=="headland" and not args.ref:
@@ -398,7 +398,7 @@ def parser():
         c.add_argument("project",type=Path)
         if mode=="init":
             c.add_argument("--ref",choices=REFS,help="Optional lead. Omit to create scenery alone.")
-            c.add_argument("--set",choices=["empty","fir_bay","headland","marea","studio","studio5"],default="empty")
+            c.add_argument("--set",choices=["empty","fir_bay","headland","marea","studio","studio5","surf"],default="empty")
         if mode=="cast":
             c.add_argument("alias",nargs="?",help="New cast ID. --native keeps the ID of the source project")
             group=c.add_mutually_exclusive_group(required=True)

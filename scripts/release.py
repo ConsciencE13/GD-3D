@@ -9,6 +9,7 @@ import shutil
 import subprocess
 import sys
 import tarfile
+import tempfile
 import zipfile
 
 from route import ROOT, missing, names, resolve
@@ -20,7 +21,7 @@ MAX_FILES, MAX_BYTES = 200, 30_000_000
 OMIT = ("assets/cast/mira.glb", "assets/cast/beach_girl.glb", "assets/cast/patrol.glb",
         "assets/cast/vibeman.glb", "examples/body.png", "examples/head.png", "examples/duty.png")
 PAYLOAD = "payload.tar.xz"
-FOLDERS = ("agents", "assets", "examples", "modules", "recipes", "references", "schemas", "scripts", "tests")
+FOLDERS = ("agents", "assets", "examples", "modules", "recipes", "references", "schemas", "scripts", "subskills", "tests")
 PAGES = ("SKILL.md", "README.md", "CONTEXT.md", "PLAN.md", "HANDOFF.md", "AGENTS.md", "CLAUDE.md", "VERSION", "requirements.txt")
 
 
@@ -72,11 +73,11 @@ def sources():
                 yield path.relative_to(ROOT).as_posix()
 
 
-def frontmatter():
-    text = (ROOT/"SKILL.md").read_text("utf-8")
+def frontmatter(path="SKILL.md"):
+    text = (ROOT/path).read_text("utf-8")
     head = re.match(r'---\nname: ([a-z0-9-]{1,64})\ndescription: "([^"<>\n]{1,1024})"\n---\n', text)
     if not head:
-        raise ValueError("SKILL.md: expected name and a quoted description up to 1024 characters without angle brackets")
+        raise ValueError(f"{path}: expected name and a quoted description up to 1024 characters without angle brackets")
     return head.groups()
 
 
@@ -91,7 +92,7 @@ def pack(out):
         raise ValueError("Собирай пакет из репозитория или рабочей копии")
     everything = list(sources())
     data = {key: (ROOT/key).read_bytes() for key in everything if key not in OMIT}
-    inner = [key for key in data if key.split("/")[0] in ("agents","assets","examples","tests")
+    inner = [key for key in data if key.split("/")[0] in ("agents","assets","examples","subskills","tests")
              and len(data[key]) < 400_000]
     record = dict(version=data["VERSION"].decode().strip(), omitted=sorted(OMIT),
                   files={key: hashlib.sha256(raw).hexdigest() for key,raw in data.items()})
@@ -116,6 +117,30 @@ def pack(out):
             archive.writestr(f"{name}/{key}", outer[key])
     return dict(package=str(out), files=len(outer), packed_inside=len(inner), bytes=out.stat().st_size,
                 unpacked_bytes=size, omitted=sorted(OMIT))
+
+
+def plugin(out):
+    """Основной навык и подскилы одним плагином: /gd-3d:gd-3d и /gd-3d:ИМЯ. Папка готова к установке."""
+    out = Path(out).resolve()
+    if out.exists() or out.is_relative_to(ROOT):
+        raise ValueError(f"Нужна новая папка вне репозитория: {out}")
+    name, about = frontmatter()
+    subs = sorted(p.parent for p in (ROOT/"subskills").glob("*/SKILL.md"))
+    for folder in subs:
+        if frontmatter(folder.relative_to(ROOT)/"SKILL.md")[0] != folder.name:
+            raise ValueError(f"Имя подскила и папки расходятся: {folder.name}")
+    with tempfile.TemporaryDirectory() as temp:
+        report = pack(Path(temp)/"main.skill")
+        with zipfile.ZipFile(report["package"]) as archive:
+            archive.extractall(out/"skills")
+    for folder in subs:
+        shutil.copytree(folder, out/"skills"/folder.name)
+    version = ((ROOT/"VERSION").read_text("utf-8").strip()+".0.0").split(".")[:3]
+    (out/".claude-plugin").mkdir()
+    (out/".claude-plugin/plugin.json").write_text(json.dumps(dict(name=name, version=".".join(version), description=about),
+                                                             ensure_ascii=False, indent=1)+"\n", "utf-8")
+    return dict(plugin=str(out), skills=[f"/{name}:{s}" for s in (name, *(f.name for f in subs))],
+                files=sum(p.is_file() for p in out.rglob("*")))
 
 
 def setup(dest):
@@ -148,7 +173,7 @@ def release(since=None):
     for name, row in modules.items():
         if absent := missing(row):
             raise ValueError(f"{name}: missing {', '.join(absent)}")
-    for folder in ("assets","scripts","modules","schemas","references","tests","recipes","examples","agents"):
+    for folder in ("assets","scripts","modules","schemas","references","tests","recipes","examples","agents","subskills"):
         for path in (ROOT/folder).rglob("*"):
             if (path.is_file() and not {".godot","__pycache__"}.intersection(path.parts)
                     and path.suffix not in (".pyc",".uid",".import")):
@@ -178,10 +203,11 @@ if __name__ == "__main__":
     job = parser.add_mutually_exclusive_group()
     job.add_argument("--since", help="Git baseline, e.g. HEAD for uncommitted edits")
     job.add_argument("--pack", metavar="FILE.skill", help="Собрать пакет для Claude")
+    job.add_argument("--plugin", metavar="DIR", help="Собрать папку плагина: навык и подскилы")
     job.add_argument("--setup", metavar="DIR", help="Создать рабочую копию навыка с правом записи")
     args = parser.parse_args()
     try:
-        result = pack(args.pack) if args.pack else setup(args.setup) if args.setup else release(args.since)
+        result = pack(args.pack) if args.pack else plugin(args.plugin) if args.plugin else setup(args.setup) if args.setup else release(args.since)
         print(json.dumps(result, indent=2, ensure_ascii=False))
     except (ValueError, KeyError, OSError, tarfile.TarError, subprocess.CalledProcessError) as exc:
         sys.exit(f"release: {exc}")

@@ -1,5 +1,5 @@
 {
-  "version": "1.4.0",
+  "version": "1.5.0",
   "goal": "Покадровая постановка по видео, перенос PTS, контроль проекций, выпуск и сверка MP4",
   "requires": {},
   "owns": [
@@ -37,7 +37,10 @@
     "references/take_player.md",
     "scripts/pose_fit.py",
     "references/pose_fit.md",
-    "tests/test_pose_fit.py"
+    "tests/test_pose_fit.py",
+    "scripts/action.py",
+    "tests/test_action.py",
+    "recipes/surf_marks.json"
   ],
   "match": [
     "разбери.*(видео|ролик|mp4)",

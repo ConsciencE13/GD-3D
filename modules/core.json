@@ -1,5 +1,5 @@
 {
-  "version": "1.7.0",
+  "version": "1.8.0",
   "goal": "Вход, выбор модулей и совместимость",
   "requires": {},
   "owns": [
@@ -15,7 +15,9 @@
     "AGENTS.md",
     "CLAUDE.md",
     "CONTEXT.md",
-    "PLAN.md"
+    "PLAN.md",
+    "subskills/*/SKILL.md",
+    "subskills/*/references/*"
   ],
   "match": []
 }

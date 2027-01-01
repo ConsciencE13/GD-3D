@@ -14,7 +14,7 @@ import validate
 class Environment(unittest.TestCase):
     def test_no_catalog_or_actor(self):
         with tempfile.TemporaryDirectory() as tmp, patch("gd.catalog",side_effect=AssertionError):
-            for name in ["headland","studio","marea","empty","fir_bay"]:
+            for name in ["headland","studio","marea","empty","fir_bay","surf"]:
                 project=Path(tmp).resolve()/name
                 with patch.object(sys,"argv",["gd.py","init",str(project),"--set",name]):
                     gd.main()
