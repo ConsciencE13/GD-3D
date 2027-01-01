@@ -187,8 +187,13 @@ def setup(dest):
         (dest/key).parent.mkdir(parents=True, exist_ok=True)
         # copyfile drops the read-only mode of an installed skill.
         shutil.copyfile(ROOT/key, dest/key)
-    if record.is_file():
+    if record.is_file() and bundled:
         shutil.copyfile(record, dest/record.name)
+    elif record.is_file():
+        # Запись рабочей копии осталась от давней сборки. Дальше идёт только то, чего в папке и правда нет.
+        left = [name for name in json.loads(record.read_text("utf-8"))["omitted"] if not (dest/name).is_file()]
+        fresh = dict(version=(dest/"VERSION").read_text("utf-8").strip(), omitted=left, files={})
+        (dest/record.name).write_text(json.dumps(fresh, indent=1)+"\n", "utf-8")
     if bundled:
         with tarfile.open(ROOT/PAYLOAD) as tar:
             tar.extractall(dest, filter="data")

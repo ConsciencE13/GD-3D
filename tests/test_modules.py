@@ -142,6 +142,12 @@ class Modules(unittest.TestCase):
             checked = call(work,"doctor.py","--all","--no-engine")
             self.assertEqual(checked.returncode,0,checked.stderr)
             self.assertEqual(json.loads(checked.stdout)["not_in_package"],sorted(release.OMIT))
+            # Копия копии: запись о пакете описывает новую папку, а не ту сборку, из которой всё началось.
+            (work/"VERSION").write_text("9.9\n","utf8")
+            again = Path(d)/"again"
+            self.assertEqual(call(work,"release.py","--setup",again).returncode,0)
+            record = json.loads((again/"PACK.json").read_text("utf8"))
+            self.assertEqual((record["version"],record["omitted"],record["files"]),("9.9",sorted(release.OMIT),{}))
             (installed/"recipes/short.json").write_bytes(b"{}")
             self.assertIn("повреждён",call(installed,"release.py","--setup",Path(d)/"other").stderr)
 
