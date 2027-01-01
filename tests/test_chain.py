@@ -147,6 +147,63 @@ class Chain(unittest.TestCase):
                 self.assertTrue(report["ok"], report["problems"])
                 self.assertEqual(set(report["reach"]), {"lead.step.L", "lead.step.R"})
                 self.assertLess(max(v["mm"] for v in report["reach"].values()), 1)
+                self.assertEqual(set(report["soles"]), set(report["reach"]))
+                self.assertLess(max(abs(v["mm"]) for v in report["soles"].values()), 6)
+
+    def raised(self, dy, name="surf", change=None):
+        """Та же карта, но высота стоп в разметке другая. Нога до цели дотягивается, поэтому reach молчит."""
+        doc = json.loads(self.map.read_text("utf8"))
+        for side in "LR":
+            doc["tracks"][f"lead.step.{side}"] = [[v[0], v[1]+dy, v[2]] for v in doc["tracks"][f"lead.step.{side}"]]
+        path = self.root/"raised.json"
+        path.write_text(json.dumps(doc), "utf8")
+        self.setUp()
+        made = take.init(self.project, path, name, deck=["board"])
+        if change:
+            change(self.project/"reference/stage.json")
+        return made, take.check(self.project)
+
+    def test_hanging_and_sunk_feet_are_found(self):
+        for dy, word in ((.10, "висит"), (-.05, "утоплена")):
+            _, report = self.raised(dy)
+            self.assertFalse(report["ok"], dy)
+            self.assertLess(max(v["mm"] for v in report["reach"].values()), 1)
+            self.assertEqual(sum(word in row for row in report["problems"]), 2, report["problems"])
+            for row in report["soles"].values():
+                self.assertAlmostEqual(row["mm"], dy*1000, delta=6)
+
+    def test_platform_of_a_wrong_size_and_a_support_without_mesh(self):
+        made, report = self.raised(0, "platform")
+        self.assertTrue(any("platform {min, max}" in row for row in made["warnings"]), made["warnings"])
+        self.assertTrue(any("за краем" in row for row in report["problems"]), report["problems"])
+        spec = json.loads((self.project/"take.json").read_text("utf8"))
+        try:
+            (self.project/"take.json").write_text(json.dumps(dict(spec, platform=dict(min=[-.25, -.03, -.75], max=[.25, .002, .95]))), "utf8")
+            made, report = self.raised(0, "platform")
+            self.assertEqual(made["warnings"], [])
+            self.assertTrue(report["ok"], report["problems"])
+        finally:
+            (self.project/"take.json").write_text(json.dumps(spec), "utf8")
+        (self.project/"bare.gd").write_text("""extends Node3D
+func mount(_take: Dictionary) -> void:
+	var node := Node3D.new()
+	node.name = "Board"
+	add_child(node)
+""", "utf8")
+        _, report = self.raised(0, "bare")
+        self.assertEqual(sum("не проверена" in row for row in report["notes"]), 2, report["notes"])
+
+    def test_demo_scene_is_not_taken_for_the_reference_take(self):
+        import validate
+        take.init(self.project, self.map, "surf", deck=["board"])
+        for command in (["check"], ["stills", "--out", str(self.root/"png")]):
+            with self.assertRaisesRegex(ValueError, "take.py"), patch.object(sys, "argv", ["gd.py", command[0], str(self.project), *command[1:]]):
+                gd.main()
+        with patch.object(sys, "argv", ["gd.py", "check", str(self.project), "--demo"]):
+            self.assertIn("take.json", gd.main()["warnings"][-1])
+        self.assertIn("take.py check", validate.project_report(self.project)["warnings"][-1])
+        self.setUp()
+        self.assertEqual(validate.project_report(self.project)["warnings"], [])
 
     def test_deck_matches_the_model(self):
         """site.json, пример разметки и сетка доски в surf.gd это одна и та же опора."""

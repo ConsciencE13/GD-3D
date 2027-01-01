@@ -562,9 +562,11 @@ func _check() -> void:
 		for on in props[id].parents:
 			if on != "world":
 				trace[on] = []
+	var soles := {}
 	for i in count:
 		sample(i)
 		states.append(_state())
+		_soles(i, soles)
 		for id in trace:
 			trace[id].append(_row(place(id)))
 	# The same frames in another order must give the same scene.
@@ -590,8 +592,105 @@ func _check() -> void:
 				if k < end:
 					gap[1] = rad_to_deg(run.start.basis.get_rotation_quaternion().angle_to(_q(value(id + ".rot", k))))
 			runs[id].append({"from": run.from, "on": run.on, "settle_m": gap[0], "settle_deg": gap[1]})
-	_finish({"projected": clock.measured, "trace": trace, "runs": runs, "misses": misses, "order_drift": drift,
+	_finish({"projected": clock.measured, "trace": trace, "runs": runs, "misses": misses, "soles": soles, "order_drift": drift,
 		"points": points.keys(), "engine": Engine.get_version_info().string})
+
+
+# --- soles on a support -----------------------------------------------------
+# step.* only says where the ankle should be. Whether the shoe touches the support is read from both meshes.
+
+## Lowest points of the sole in the axes of the support, frame by frame, and the support triangles under them.
+func _soles(i: int, out: Dictionary) -> void:
+	for id: String in actors:
+		for side in ["L", "R"]:
+			var key := "%s.step.%s" % [id, side]
+			var on: String = actors[id].step.get(side, {}).get("on", "world")
+			var blend: Variant = value(key + "_mix", i)
+			if not props.has(on) or value(key, i) == null or (blend != null and blend[0] < 1.0):
+				continue
+			if not out.has(key):
+				out[key] = {"on": on, "skin": _sole_skin(actors[id].rig, side), "frames": [], "points": [], "faces": [], "mesh": false}
+			var row: Dictionary = out[key]
+			var rig: Skeleton3D = actors[id].rig
+			var base := place(on).affine_inverse() * rig.global_transform
+			var spots := []
+			for bone: int in row.skin:
+				var x := base * rig.get_bone_global_pose(bone)
+				for v: Vector3 in row.skin[bone]:
+					spots.append(x * v)
+			spots.sort_custom(func(a: Vector3, b: Vector3) -> bool: return a.y < b.y)
+			row.frames.append(i)
+			row.points.append(spots.slice(0, 24).map(func(v: Vector3) -> Array: return [v.x, v.y, v.z]))
+	if i < clock.data.pts.size() - 1:
+		return
+	for key: String in out:
+		out[key].erase("skin")
+		var meshes := _meshes(props[out[key].on].node)
+		out[key].mesh = not meshes.is_empty()
+		out[key].faces = _faces(out[key].on, meshes, out[key].points)
+
+
+## Vertices of the foot near its rest floor, each in the space of its own bone.
+func _sole_skin(rig: Skeleton3D, side: String) -> Dictionary:
+	var low := INF
+	var rows := {}
+	for mesh: MeshInstance3D in rig.find_children("*", "MeshInstance3D", true, false):
+		if mesh.skin == null or mesh.mesh == null:
+			continue
+		for s in mesh.mesh.get_surface_count():
+			var data := mesh.mesh.surface_get_arrays(s)
+			if data[Mesh.ARRAY_BONES] == null:
+				continue
+			var wide: int = data[Mesh.ARRAY_BONES].size() / data[Mesh.ARRAY_VERTEX].size()
+			for k in data[Mesh.ARRAY_VERTEX].size():
+				var best := 0
+				for j in wide:
+					if data[Mesh.ARRAY_WEIGHTS][k * wide + j] > data[Mesh.ARRAY_WEIGHTS][k * wide + best]:
+						best = j
+				var bind: int = data[Mesh.ARRAY_BONES][k * wide + best]
+				var bone := mesh.skin.get_bind_bone(bind)
+				if bone < 0:
+					bone = rig.find_bone(mesh.skin.get_bind_name(bind))
+				if bone < 0 or not rig.get_bone_name(bone) in ["Boot." + side, "Toe." + side]:
+					continue
+				var v: Vector3 = mesh.skin.get_bind_pose(bind) * data[Mesh.ARRAY_VERTEX][k]
+				var at := rig.get_bone_global_rest(bone) * v
+				low = minf(low, at.y)
+				rows[at.snappedf(.004)] = [bone, v, at.y]
+	var out := {}
+	for row: Array in rows.values():
+		if row[2] < low + .03:
+			if not out.has(row[0]):
+				out[row[0]] = []
+			out[row[0]].append(row[1])
+	return out
+
+
+func _meshes(node: Node3D) -> Array:
+	var out := node.find_children("*", "MeshInstance3D", true, false).filter(func(m: MeshInstance3D) -> bool: return m.visible)
+	if node is MeshInstance3D:
+		out.append(node)
+	return out.filter(func(m: MeshInstance3D) -> bool: return m.mesh != null)
+
+
+func _faces(on: String, meshes: Array, rows: Array) -> Array:
+	var inside := place(on).affine_inverse()
+	var area := Rect2()
+	for k in rows.size():
+		for v: Array in rows[k]:
+			area = area.expand(Vector2(v[0], v[2])) if area.has_area() or k > 0 else Rect2(v[0], v[2], .001, .001)
+	area = area.grow(.02)
+	var out := []
+	for mesh: MeshInstance3D in meshes:
+		var x := inside * mesh.global_transform
+		var list := mesh.mesh.get_faces()
+		for k in range(0, list.size(), 3):
+			var a := x * list[k]
+			var b := x * list[k + 1]
+			var c := x * list[k + 2]
+			if area.intersects(Rect2(a.x, a.z, 0, 0).expand(Vector2(b.x, b.z)).expand(Vector2(c.x, c.z)), true):
+				out.append([a.x, a.y, a.z, b.x, b.y, b.z, c.x, c.y, c.z])
+	return out
 
 
 func _run_end(from: int, runs: Array) -> int:
