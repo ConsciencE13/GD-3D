@@ -6,6 +6,7 @@ from pathlib import Path
 import sys
 from tempfile import TemporaryDirectory
 import unittest
+from zipfile import ZipFile
 
 import av
 from PIL import Image
@@ -167,6 +168,37 @@ func _init():
     print("FRAMES ", JSON.stringify(out))
     quit()
 '''
+
+
+class StudioFace(unittest.TestCase):
+    """Лицо героя studio.py приклеено к низу атласа, а одежда над ним у нарядов разной высоты."""
+    def layout(self, spec, height, ref="native"):
+        with TemporaryDirectory() as d:
+            project = Path(d)
+            source = project/"source"/"lina"
+            source.mkdir(parents=True)
+            with ZipFile(source/"base.gdseed", "w") as seed, source.joinpath("a.png").open("w+b") as png:
+                Image.new("RGB", (1171, height)).save(png, "PNG")
+                png.seek(0)
+                seed.writestr("atlas", png.read())
+            dump(project/"take.json", dict(fps=10, duration=1, width=720, height=1280, shots=[dict(at=0)],
+                                           actors=[dict(id="lead", cast="lina")]))
+            dump(project/"cast.json", dict(lina=dict(ref=ref, sha256="0")))
+            score = dict(version=1, roles=dict(lead=dict(profile=spec, beats=[dict(frame=0, pose="warm")])))
+            return ex.compile_score(project, score)["roles"]["lead"]["profile"]
+
+    def test_eyes_follow_the_face_sheet(self):
+        evening = self.layout("woman", 2227)
+        self.assertEqual((evening["atlas"], evening["eyes"]), ([1171, 2227], [514, 1664, 78, 39]))
+        surf = self.layout("woman", 2435)
+        self.assertEqual((surf["atlas"], surf["eyes"]), ([1171, 2435], [514, 1872, 78, 39]))
+        self.assertEqual(surf["shape"], evening["shape"])
+
+    def test_other_profiles_stay_as_written(self):
+        self.assertEqual(self.layout("kate", 2435)["atlas"], [1171, 1835])
+        self.assertEqual(self.layout("woman", 2435, ref="pair")["atlas"], [1171, 2227])
+        own = dict(atlas=[1171, 2227], eyes=[514, 1664, 78, 39], shape=[13, 4, 39, .44], iris=[.1, .04, .02])
+        self.assertEqual(self.layout(own, 2435), own)
 
 
 class Player(unittest.TestCase):

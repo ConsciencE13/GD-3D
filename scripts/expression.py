@@ -9,6 +9,9 @@ import math
 from pathlib import Path
 import shutil
 import sys
+from zipfile import ZipFile
+
+from PIL import Image
 
 from cast import HOME, read, sha, valid_id
 from timeline import frame_count
@@ -191,6 +194,23 @@ def profile(row):
     return row
 
 
+def fitted(name, layout, project, alias, entry):
+    """Готовый профиль героя studio.py под атлас его сборки.
+
+    Лист лица приклеен к низу атласа, а одежда над ним у нарядов разной высоты: глаза
+    сдвигаются на эту разницу. Профиль, записанный в score.json числами, не трогается.
+    """
+    seed = project/"source"/alias/"base.gdseed"
+    if name not in ("woman", "man") or entry.get("ref") != "native" or not seed.is_file():
+        return layout
+    with ZipFile(seed) as archive, archive.open("atlas") as stream:
+        width, height = Image.open(stream).size
+    if width != layout["atlas"][0] or height == layout["atlas"][1]:
+        return layout
+    x, y, d, r = layout["eyes"]
+    return profile(dict(layout, atlas=[width, height], eyes=[x, y+height-layout["atlas"][1], d, r]))
+
+
 def basis(take):
     """Поля дубля, от которых зависят строки слоя."""
     return dict(fps=take["fps"], duration=take["duration"],
@@ -236,6 +256,8 @@ def compile_score(project, score, ledger=None, folder=None):
         need(valid_id(key) in roster and roster[key] in cast, f"Unknown role {key}")
         spec = cue["profile"]
         layout = profile(profiles[spec] if isinstance(spec,str) else spec)
+        if isinstance(spec,str):
+            layout = fitted(spec, layout, project, roster[key], cast[roster[key]])
         acting = None
         if cue.get("acting"):
             path = (project / take["animation_file"]).resolve(strict=True)
@@ -322,7 +344,8 @@ def main():
 
 
 if __name__ == "__main__":
-    sys.stdout.reconfigure(encoding="utf-8")
+    for stream in (sys.stdout, sys.stderr):
+        stream.reconfigure(encoding="utf-8", errors="backslashreplace")
     try:
         main()
     except (ValueError, KeyError, TypeError, AttributeError, OSError, ZeroDivisionError, OverflowError) as exc:
