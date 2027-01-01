@@ -218,6 +218,19 @@ class Command(unittest.TestCase):
                                             str(self.root/"lost.mp4"), "--draft"]):
                 reel_export.main()
 
+    def test_excerpt_after_scan_start(self):
+        self.run_tool(reel, "scan", "ref.mp4", "part", "--start", "2", "--cuts", "4")
+        film(self.root/"take.mp4", self.ref[2:])
+        self.run_tool(like, "ref.mp4", "part", "take.mp4", "qa", "--sheets", "--top", "2")
+        report = json.loads((self.root/"qa/likeness.json").read_bytes())
+        self.assertEqual((report["count"], [s["out_exclusive"] for s in report["shots"]]), (10, [4, 10]))
+        self.assertGreater(min(report["score"].values()), 95)
+        with (self.root/"qa/frames.csv").open(encoding="utf-8-sig", newline="") as f:
+            rows = list(csv.DictReader(f))
+        self.assertEqual([(r["frame"], r["source_frame"]) for r in (rows[0], rows[-1])], [("0", "2"), ("9", "11")])
+        with self.assertRaisesRegex(ValueError, "больше 10"):      # дубль с лишними кадрами начала
+            self.run_tool(like, "ref.mp4", "part", "ref.mp4", "whole")
+
     def test_rejects_wrong_input(self):
         film(self.root/"short.mp4", self.ref[:-1])
         film(self.root/"long.mp4", [*self.ref, self.ref[-1]])

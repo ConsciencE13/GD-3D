@@ -70,6 +70,32 @@ class Ingest(unittest.TestCase):
             with self.subTest(bad), self.assertRaises(ValueError):
                 ingest.link(bad)
 
+    def test_sound_gap_is_reported(self):
+        source, out = self.root / "gap.mp4", self.root / "job"
+        with av.open(str(source), "w") as box:
+            video = box.add_stream("libx264", rate=24)
+            video.codec_context.width, video.codec_context.height, video.codec_context.pix_fmt = 64, 96, "yuv420p"
+            track = box.add_stream("aac", rate=48000)
+            track.codec_context.layout = "mono"
+            for i in range(48):
+                frame = av.VideoFrame.from_image(Image.new("RGB", (64, 96), "teal"))
+                frame.pts, frame.time_base = i, Fraction(1, 24)
+                box.mux(video.encode(frame))
+            box.mux(video.encode())
+            tone = (np.sin(np.arange(1024) * .1) * 8000).astype(np.int16)
+            for n in range(70):
+                audio = av.AudioFrame.from_ndarray(tone[None], format="s16", layout="mono")
+                audio.pts = n * 1024 + (12000 if n >= 40 else 0)    # четверть секунды без отсчётов
+                audio.time_base, audio.sample_rate = Fraction(1, 48000), 48000
+                box.mux(track.encode(audio))
+            box.mux(track.encode())
+        run(source, out, "--cuts")
+        doc = json.loads((out / "reference.json").read_bytes())
+        self.assertEqual(len(doc["audio"]["gaps"]), 1)
+        begin, end = doc["audio"]["gaps"][0]
+        self.assertAlmostEqual(end - begin, .25, delta=.05)
+        self.assertTrue(any("разрывы" in w for w in doc["warnings"]))
+
     def test_tiktok_and_youtube_links(self):
         cases = {
             "https://www.tiktok.com/@some.user/video/7301234567890123456?is_from_webapp=1&sender_device=pc":
