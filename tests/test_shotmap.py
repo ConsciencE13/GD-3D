@@ -5,6 +5,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from unittest.mock import patch
 import wave
 
 import av
@@ -205,8 +206,14 @@ class ShotMap(unittest.TestCase):
             exact=dict(m,video_origin="0")
             self.assertEqual(reel_export.sound(exact,src,dest,False)["silence"],"none")
             dest.unlink()
+            nested=dest.parent/"новая"/"mix.wav"
+            reel_export.sound(exact,src,nested,False)
+            self.assertTrue(nested.is_file())
+            # Занятое имя называем до разбора звука.
+            with patch("reel_export.aligned",side_effect=AssertionError), self.assertRaisesRegex(ValueError,"свободный"):
+                reel_export.sound(exact,src,nested,False)
             self.assertEqual(reel_export.sound(m,src,dest,True)["tail"],480)
             with wave.open(str(dest),"rb") as track:
                 self.assertEqual(track.readframes(12800),data[:,960:].tobytes()+bytes(480*4))
-            with self.assertRaises(FileExistsError):
+            with self.assertRaisesRegex(ValueError,"свободный"):
                 reel_export.sound(m,src,dest,True)

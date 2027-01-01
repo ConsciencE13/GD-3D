@@ -55,6 +55,8 @@ def aligned(path, origin, samples):
 
 
 def sound(meta, source, dest, pad):
+    if os.path.lexists(dest):
+        raise ValueError(f"Нужен свободный путь WAV, такой файл уже есть: {dest}")
     if reel.digest(source) != meta["sha256"]:
         raise ValueError("Wrong source for timing.json")
     _, end = clock(meta)
@@ -67,6 +69,7 @@ def sound(meta, source, dest, pad):
                 silence="none" if not any(edges) else "tolerance" if short else "pad")
     if not pad and not short:
         raise ValueError(f"Uncovered audio edges {info}. Inspect before using --pad")
+    dest.parent.mkdir(parents=True,exist_ok=True)
     with dest.open("xb") as fh, wave.open(fh,"wb") as track:
         track.setparams((2,2,RATE,0,"NONE","not compressed"))
         track.writeframes(pcm.tobytes())
