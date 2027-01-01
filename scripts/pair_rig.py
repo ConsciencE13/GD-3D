@@ -54,7 +54,8 @@ def rest_pose() -> dict[str, np.ndarray]:
         return _world(data["rest"])
 
 
-def _skin(rows, count):
+def _skin(rows, count, joint=None):
+    joint = JOINT if joint is None else joint
     if not isinstance(rows, (list, tuple, np.ndarray)) or np.ndim(rows) != 1 or len(rows) != count:
         raise ValueError("Expected one weight dictionary per vertex")
     ids = np.zeros((count, 4), dtype="<u2")
@@ -64,11 +65,11 @@ def _skin(rows, count):
             raise ValueError(f"Missing weights on vertex {i}")
         influences = []
         for name, value in row.items():
-            if (name not in JOINT or not isinstance(value, Real) or isinstance(value, bool)
+            if (name not in joint or not isinstance(value, Real) or isinstance(value, bool)
                     or not math.isfinite(value) or value < 0):
                 raise ValueError(f"Invalid weight on vertex {i} for {name}")
             if value > 0:
-                influences.append((float(value), JOINT[name]))
+                influences.append((float(value), joint[name]))
         if not influences:
             raise ValueError(f"Unweighted vertex {i}")
         influences.sort(key=lambda item: (-item[0], item[1]))
@@ -89,7 +90,7 @@ def _matrix(part, key, width):
     return values
 
 
-def _geometry(parts, scale):
+def _geometry(parts, scale, joint=None):
     if not isinstance(parts, (list, tuple)) or not parts:
         raise ValueError("Expected nonempty parts")
     chunks = []
@@ -108,7 +109,7 @@ def _geometry(parts, scale):
             raise ValueError("UV and linear colors must be in [0, 1]")
         if faces.min() < 0 or faces.max() >= n:
             raise ValueError("Out-of-range face index")
-        ids, weights = _skin(part.get("weights"), n)
+        ids, weights = _skin(part.get("weights"), n, joint)
         with np.errstate(over="ignore"):
             pos = (positions.astype(float) * scale).astype("<f4")
         if not np.isfinite(pos).all():

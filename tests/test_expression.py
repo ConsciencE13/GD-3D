@@ -1,6 +1,7 @@
 """Actor identity, irregular shot clocks, audio transfer and decoded facial review."""
 from fractions import Fraction
 import json
+import os
 from pathlib import Path
 import sys
 from tempfile import TemporaryDirectory
@@ -14,6 +15,7 @@ sys.path.insert(0,str(ROOT/"scripts"))
 import expression as ex
 import expression_audio as sound
 import expression_review as review
+from timeline import frame_count
 
 
 def dump(path,obj):
@@ -88,6 +90,57 @@ class Reactions(unittest.TestCase):
             with self.assertRaises(ValueError):
                 ex.build(project,score,out,copy=True)
 
+    def test_one_frame_count_for_player_layer_and_review(self):
+        with TemporaryDirectory() as name:
+            root=Path(name)
+            for fps,duration,count in ((30,12.01,361),(24,1,24),(24,1.0000000001,24),(30,.1,3),(25,.12,3),(30,.01,1)):
+                take=dict(fps=fps,duration=duration,shots=[dict(at=0)],actors=[])
+                with self.subTest(fps=fps,duration=duration):
+                    self.assertEqual(frame_count(duration,fps),count)
+                    self.assertEqual(len(ex.timeline(root,take,None)[0]),count)
+            with av.open(str(root/"part.mp4"),"w") as mux:
+                stream=mux.add_stream("libx264",rate=25)
+                stream.codec_context.width,stream.codec_context.height=64,96
+                for i in range(4):
+                    mux.mux(stream.encode(av.VideoFrame.from_image(Image.new("RGB",(64,96),(80,40*i,40)))))
+                mux.mux(stream.encode())
+            # 3,25 кадра: плеер снимает четыре, приёмка должна принять тот же ролик.
+            dump(root/"take.json",dict(width=64,height=96,fps=25,duration=.13))
+            dump(root/"table.json",[[0,22,60,26,30]])
+            self.assertEqual(review.review(root,root/"part.mp4",root/"qa",table=root/"table.json")["frames"],4)
+
+    def test_stale_layer_is_named(self):
+        with TemporaryDirectory() as name:
+            root=Path(name)
+            project=root/"p"
+            project.mkdir()
+            for f in ("project.godot","skin.gdshader","film.gd"):
+                (project/f).write_bytes((ROOT/"assets/template"/f).read_bytes())
+            take=dict(fps=30,duration=3,actors=[dict(id="lead",cast="eva")],shots=[{"at":0},{"at":1.5}])
+            dump(project/"take.json",take)
+            dump(project/"cast.json",{"eva":{"ref":"native","sha256":"1"*64}})
+            self.assertEqual(ex.stale(project),[])
+            out=root/"new"
+            ex.build(project,ex.ASSETS/"score.json",out,copy=True)
+            self.assertEqual(ex.stale(out),[])
+            def check(text,bank=None,**edit):
+                dump(out/"take.json",dict(take,**edit))
+                dump(out/"cast.json",bank or {"eva":{"ref":"native","sha256":"1"*64}})
+                found=ex.stale(out)
+                self.assertEqual(len(found),1,found)
+                self.assertRegex(found[0],text)
+            check("длительность",duration=3.5)
+            check("границы планов",shots=[{"at":0},{"at":1.4}])
+            check("модель роли lead",{"eva":{"ref":"native","sha256":"2"*64}})
+            check("роль lead",actors=[])
+            check("дубль правили",title="другой")
+            # Слой старой сборки не помнит свой дубль: об этом тоже говорим.
+            file=out/"expression/performance.json"
+            track=ex.read(file)
+            del track["source"]
+            dump(file,track)
+            check("старой версией")
+
     def test_vfr_ledger_rejects_unconfirmed_cuts_and_shift(self):
         with TemporaryDirectory() as name:
             root=Path(name)
@@ -103,6 +156,43 @@ class Reactions(unittest.TestCase):
             dump(root/"exposure.json",dict(pts=[0,.05,.21]))
             with self.assertRaises(ValueError):
                 ex.timeline(root,t,root)
+
+
+PROBE = '''extends SceneTree
+func _init():
+    var layer = load("res://expression/driver.gd").new()
+    var out = []
+    for t in [1.1333333, 1.13333334, 34.0/30.0, 1.133, 1.15, 0.0, 0.9999999, 1.0, 99.0]:
+        out.append(layer.frame_at(t))
+    print("FRAMES ", JSON.stringify(out))
+    quit()
+'''
+
+
+class Player(unittest.TestCase):
+    @unittest.skipUnless(os.getenv("GODOT4") or os.getenv("GODOT"), "Нужен Godot")
+    def test_typed_time_picks_the_marked_frame(self):
+        import gd
+        with TemporaryDirectory() as name:
+            root=Path(name).resolve()
+            (root/"expression").mkdir()
+            (root/"project.godot").write_text("config_version=5\n","utf8")
+            (root/"probe.gd").write_text(PROBE,"utf8")
+            (root/"expression/driver.gd").write_bytes((ex.ASSETS/"driver.gd").read_bytes())
+            (root/"expression/face.gdshader").write_text("shader_type spatial;","utf8")
+            dump(root/"expression/performance.json",dict(pts=[i/30 for i in range(60)],cuts=[30],roles={}))
+            dump(root/"take.json",{})
+            def frames():
+                log=gd.run([gd.find_binary(),"--headless","--path",root,"--script","res://probe.gd"],root,60,gd.profile_env(root))
+                self.assertNotIn("ERROR",log)
+                return json.loads(next(r for r in log.splitlines() if r.startswith("FRAMES "))[7:]),log
+            # 1.133 и 1.1333333 — кадр 34 с округлением. Между кадрами держим предыдущий.
+            # До склейки на кадре 30 плеер ещё показывает старый план, лицо тоже.
+            self.assertEqual(frames()[0],[34,34,34,34,34,0,29,30,59])
+            self.assertNotIn("устарел",frames()[1])
+            book=dict(pts=[0],cuts=[],roles={},source=dict(files={"take.json":"0"*64}))
+            dump(root/"expression/performance.json",book)
+            self.assertIn("Слой лица устарел: take.json",frames()[1])
 
 
 class ImportedPerformance(unittest.TestCase):

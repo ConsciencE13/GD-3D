@@ -1,5 +1,5 @@
 {
-  "version": "1.4.0",
+  "version": "1.5.0",
   "goal": "Источники света, материалы и цвет",
   "requires": {
     "godot": 1
@@ -11,7 +11,15 @@
     "references/skin.md",
     "assets/reference/focus.gdshader",
     "assets/reference/night_finish.gdshader",
-    "assets/reference/practical_lights.gdshaderinc"
+    "assets/reference/practical_lights.gdshaderinc",
+    "assets/looks/*",
+    "assets/looks/fonts/*",
+    "scripts/looks.py",
+    "scripts/captions.py",
+    "references/looks.md",
+    "tests/test_looks.py",
+    "tests/looks_probe.gd",
+    "tests/looks_set.gd"
   ],
   "match": [
     "свет",
@@ -26,6 +34,8 @@
     "отражени",
     "блик",
     "фактур",
-    "шероховат"
+    "шероховат",
+    "субтитр",
+    "ps2|пс2"
   ]
 }

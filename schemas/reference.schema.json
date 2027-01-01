@@ -1,0 +1,721 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "GD-3D: измерения и наблюдения по видеореференсу",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "version",
+    "link",
+    "source",
+    "video",
+    "audio",
+    "warnings",
+    "shots"
+  ],
+  "properties": {
+    "version": {
+      "const": 1
+    },
+    "link": {
+      "oneOf": [
+        {
+          "type": "null"
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "url",
+            "kind",
+            "code",
+            "dropped"
+          ],
+          "properties": {
+            "url": {
+              "type": "string",
+              "pattern": "^https://www\\.instagram\\.com/[A-Za-z0-9_/-]+/$"
+            },
+            "kind": {
+              "enum": [
+                "reel",
+                "p",
+                "tv",
+                "share"
+              ]
+            },
+            "code": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "pattern": "^[A-Za-z0-9_-]{5,64}$"
+            },
+            "dropped": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            }
+          }
+        }
+      ]
+    },
+    "source": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "name",
+        "file",
+        "sha256",
+        "bytes"
+      ],
+      "properties": {
+        "name": {
+          "type": "string"
+        },
+        "file": {
+          "type": "string",
+          "pattern": "^source/[0-9a-f]{64}(\\.[^/\\\\]*)?$"
+        },
+        "sha256": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
+        },
+        "bytes": {
+          "type": "integer",
+          "minimum": 1
+        }
+      }
+    },
+    "video": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "codec",
+        "size",
+        "display_size",
+        "pixel_aspect",
+        "rotation",
+        "count",
+        "start",
+        "duration",
+        "fps",
+        "nominal_fps",
+        "cadence",
+        "cuts",
+        "candidates",
+        "cut_source",
+        "short_dark",
+        "damaged_frames"
+      ],
+      "properties": {
+        "codec": {
+          "type": "string"
+        },
+        "size": {
+          "type": "array",
+          "items": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "minItems": 2,
+          "maxItems": 2
+        },
+        "display_size": {
+          "type": "array",
+          "items": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "minItems": 2,
+          "maxItems": 2
+        },
+        "pixel_aspect": {
+          "type": "string",
+          "pattern": "^-?[0-9]+(/[1-9][0-9]*)?$"
+        },
+        "rotation": {
+          "type": "integer"
+        },
+        "count": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "start": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "duration": {
+          "type": "string",
+          "pattern": "^-?[0-9]+(/[1-9][0-9]*)?$"
+        },
+        "fps": {
+          "type": "string"
+        },
+        "nominal_fps": {
+          "type": "string"
+        },
+        "cadence": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "kind",
+            "mean_fps",
+            "jitter_ms",
+            "step_ms"
+          ],
+          "properties": {
+            "kind": {
+              "enum": [
+                "cfr",
+                "cfr_rounded",
+                "vfr"
+              ]
+            },
+            "mean_fps": {
+              "type": "number",
+              "minimum": 0
+            },
+            "jitter_ms": {
+              "type": "number",
+              "minimum": 0
+            },
+            "step_ms": {
+              "type": "array",
+              "items": {
+                "type": "number"
+              },
+              "minItems": 2,
+              "maxItems": 2
+            }
+          }
+        },
+        "cuts": {
+          "type": "array",
+          "items": {
+            "type": "integer",
+            "minimum": 1
+          }
+        },
+        "candidates": {
+          "type": "array",
+          "items": {
+            "type": "integer",
+            "minimum": 1
+          }
+        },
+        "cut_source": {
+          "enum": [
+            "manual",
+            "suggested"
+          ]
+        },
+        "short_dark": {
+          "type": "array",
+          "items": {
+            "type": "array",
+            "items": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "minItems": 2,
+            "maxItems": 2
+          }
+        },
+        "damaged_frames": {
+          "type": "array",
+          "items": {
+            "type": "integer",
+            "minimum": 0
+          }
+        }
+      }
+    },
+    "audio": {
+      "oneOf": [
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "present"
+          ],
+          "properties": {
+            "present": {
+              "const": false
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "present",
+            "streams",
+            "error"
+          ],
+          "properties": {
+            "present": {
+              "const": true
+            },
+            "streams": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "error": {
+              "type": "string"
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "present",
+            "streams",
+            "codec",
+            "sample_rate",
+            "channels",
+            "offset",
+            "offset_s",
+            "end_s",
+            "coverage",
+            "peak_db",
+            "rms_db",
+            "gaps",
+            "silence",
+            "onsets"
+          ],
+          "properties": {
+            "present": {
+              "const": true
+            },
+            "streams": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "codec": {
+              "type": "string"
+            },
+            "sample_rate": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "channels": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "offset": {
+              "type": "string",
+              "pattern": "^-?[0-9]+(/[1-9][0-9]*)?$",
+              "description": "Первый звук минус первый кадр отрывка, с. Минус: звук начался раньше."
+            },
+            "offset_s": {
+              "type": "number"
+            },
+            "end_s": {
+              "type": "number"
+            },
+            "coverage": {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 1
+            },
+            "peak_db": {
+              "type": [
+                "number",
+                "null"
+              ]
+            },
+            "rms_db": {
+              "type": [
+                "number",
+                "null"
+              ]
+            },
+            "gaps": {
+              "type": "array",
+              "items": {
+                "type": "array",
+                "items": {
+                  "type": "number"
+                },
+                "minItems": 2,
+                "maxItems": 2
+              }
+            },
+            "silence": {
+              "type": "array",
+              "items": {
+                "type": "array",
+                "items": {
+                  "type": "number"
+                },
+                "minItems": 2,
+                "maxItems": 2
+              }
+            },
+            "onsets": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "t",
+                  "frame",
+                  "strength"
+                ],
+                "properties": {
+                  "t": {
+                    "type": "number",
+                    "minimum": 0
+                  },
+                  "frame": {
+                    "type": "integer",
+                    "minimum": 0
+                  },
+                  "strength": {
+                    "type": "number",
+                    "minimum": 0,
+                    "maximum": 1
+                  }
+                }
+              }
+            }
+          }
+        }
+      ]
+    },
+    "warnings": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "shots": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "id",
+          "measured",
+          "observed"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "pattern": "^shot-[0-9]{3,}$"
+          },
+          "measured": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "in",
+              "out_exclusive",
+              "frames",
+              "start_s",
+              "duration_s",
+              "motion",
+              "still_frames",
+              "keys",
+              "palette",
+              "luma",
+              "contrast",
+              "chroma",
+              "repeat_period"
+            ],
+            "properties": {
+              "in": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "out_exclusive": {
+                "type": "integer",
+                "minimum": 1
+              },
+              "frames": {
+                "type": "integer",
+                "minimum": 1
+              },
+              "start_s": {
+                "type": "number",
+                "minimum": 0
+              },
+              "duration_s": {
+                "type": "number",
+                "exclusiveMinimum": 0
+              },
+              "motion": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "mean",
+                  "peak"
+                ],
+                "properties": {
+                  "mean": {
+                    "type": "number",
+                    "minimum": 0
+                  },
+                  "peak": {
+                    "type": "number",
+                    "minimum": 0
+                  }
+                }
+              },
+              "still_frames": {
+                "type": "array",
+                "items": {
+                  "type": "integer",
+                  "minimum": 0
+                }
+              },
+              "keys": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "frame",
+                    "role"
+                  ],
+                  "properties": {
+                    "frame": {
+                      "type": "integer",
+                      "minimum": 0
+                    },
+                    "role": {
+                      "type": "array",
+                      "items": {
+                        "enum": [
+                          "first",
+                          "middle",
+                          "last",
+                          "peak",
+                          "sample"
+                        ]
+                      },
+                      "minItems": 1
+                    }
+                  }
+                },
+                "minItems": 1
+              },
+              "palette": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "hex",
+                    "share"
+                  ],
+                  "properties": {
+                    "hex": {
+                      "type": "string",
+                      "pattern": "^#[0-9a-f]{6}$"
+                    },
+                    "share": {
+                      "type": "number",
+                      "minimum": 0,
+                      "maximum": 1
+                    }
+                  }
+                },
+                "minItems": 1
+              },
+              "luma": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "mean",
+                  "p05",
+                  "p50",
+                  "p95",
+                  "first",
+                  "last"
+                ],
+                "properties": {
+                  "mean": {
+                    "type": "number",
+                    "minimum": 0,
+                    "maximum": 1
+                  },
+                  "p05": {
+                    "type": "number",
+                    "minimum": 0,
+                    "maximum": 1
+                  },
+                  "p50": {
+                    "type": "number",
+                    "minimum": 0,
+                    "maximum": 1
+                  },
+                  "p95": {
+                    "type": "number",
+                    "minimum": 0,
+                    "maximum": 1
+                  },
+                  "first": {
+                    "type": "number",
+                    "minimum": 0,
+                    "maximum": 1
+                  },
+                  "last": {
+                    "type": "number",
+                    "minimum": 0,
+                    "maximum": 1
+                  }
+                }
+              },
+              "contrast": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "rms",
+                  "range"
+                ],
+                "properties": {
+                  "rms": {
+                    "type": "number",
+                    "minimum": 0,
+                    "maximum": 1
+                  },
+                  "range": {
+                    "type": "number",
+                    "minimum": 0,
+                    "maximum": 1
+                  }
+                }
+              },
+              "chroma": {
+                "type": "number",
+                "minimum": 0
+              },
+              "repeat_period": {
+                "description": "Каждый N-й кадр повторяет предыдущий: след преобразования частоты. null — регулярности нет.",
+                "type": [
+                  "integer",
+                  "null"
+                ],
+                "minimum": 2
+              }
+            }
+          },
+          "observed": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "framing",
+              "action",
+              "left_hand",
+              "right_hand",
+              "object",
+              "gaze",
+              "light",
+              "screen_text",
+              "contact",
+              "frames_seen"
+            ],
+            "properties": {
+              "framing": {
+                "description": "null — не смотрели. Если в кадре этого нет, так и напиши: «нет» или «вне кадра».",
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "maxLength": 1000,
+                "title": "Крупность, высота и сторона камеры, её движение"
+              },
+              "action": {
+                "description": "null — не смотрели. Если в кадре этого нет, так и напиши: «нет» или «вне кадра».",
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "maxLength": 1000,
+                "title": "Что происходит по фазам"
+              },
+              "left_hand": {
+                "description": "null — не смотрели. Если в кадре этого нет, так и напиши: «нет» или «вне кадра».",
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "maxLength": 1000,
+                "title": "Анатомическая левая рука"
+              },
+              "right_hand": {
+                "description": "null — не смотрели. Если в кадре этого нет, так и напиши: «нет» или «вне кадра».",
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "maxLength": 1000,
+                "title": "Анатомическая правая рука"
+              },
+              "object": {
+                "description": "null — не смотрели. Если в кадре этого нет, так и напиши: «нет» или «вне кадра».",
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "maxLength": 1000,
+                "title": "Предмет, его владелец и состояние"
+              },
+              "gaze": {
+                "description": "null — не смотрели. Если в кадре этого нет, так и напиши: «нет» или «вне кадра».",
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "maxLength": 1000,
+                "title": "Куда направлен взгляд, веки"
+              },
+              "light": {
+                "description": "null — не смотрели. Если в кадре этого нет, так и напиши: «нет» или «вне кадра».",
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "maxLength": 1000,
+                "title": "Направление, мягкость и цвет источников"
+              },
+              "screen_text": {
+                "description": "null — не смотрели. Если в кадре этого нет, так и напиши: «нет» или «вне кадра».",
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "maxLength": 1000,
+                "title": "Наложенный и нарисованный текст дословно"
+              },
+              "contact": {
+                "description": "null — не смотрели. Если в кадре этого нет, так и напиши: «нет» или «вне кадра».",
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "maxLength": 1000,
+                "title": "Что чего касается, с какого и по какой кадр"
+              },
+              "frames_seen": {
+                "type": [
+                  "array",
+                  "null"
+                ],
+                "title": "Кадры отрывка, которые действительно открывали",
+                "items": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "uniqueItems": true
+              }
+            }
+          }
+        }
+      },
+      "minItems": 1
+    }
+  }
+}

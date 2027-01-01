@@ -13,21 +13,32 @@ import cast
 import gd
 import pair
 import pair_rig as rig
+import rig_levels
 from design_mesh import body, portrait
 from timeline import need, validate
 
 
-def write_seed(path: Path, spec):
+def write_seed(path: Path, spec, rig_level="core"):
     trunk, coat, fit = body(spec)
     skull, face, head = portrait(spec["face"], spec["palette"], spec.get("figure"))
-    return write_geometry(path, spec, trunk, coat, fit, skull, face, head)
+    return write_geometry(path, spec, trunk, coat, fit, skull, face, head, rig_level=rig_level)
 
 
-def write_geometry(path: Path, spec, trunk, coat, fit, skull, face, head):
+def write_geometry(path: Path, spec, trunk, coat, fit, skull, face, head, *, rig_level="core"):
     """Pack either a parametric design or a fitted pair of sheets for build.gd."""
+    skeleton = chosen = None
+    source = skull
+    if rig_level != "core":
+        skeleton, trunk, skull, chosen = rig_levels.choose(
+            rig_level, trunk, skull, fit, head, face, coat)
+    marks = {}
+    if skeleton and "face" in skeleton.groups:
+        # Высоты глаз, носа и подбородка прежней сетки: после уплотнения их не посчитать по строкам.
+        rows = np.unique(source[0]["positions"][:, 1])
+        marks["landmarks_mm"] = [float(rows[k]*1000) for k in (22, 16, 0)]
     atlas = pair._atlas(trunk, skull, coat, face)
     scale = spec["cm"] / 176.9
-    arrays, dropped = rig._geometry(trunk + skull, scale)
+    arrays, dropped = rig._geometry(trunk + skull, scale, skeleton and skeleton.joint)
     need(not dropped, "Degenerate triangles")
     arm = fit.get("arm_scale", 1.0)
     ranges = []
@@ -37,21 +48,28 @@ def write_geometry(path: Path, spec, trunk, coat, fit, skull, face, head):
         if np.max(np.asarray(part["positions"])[:,1]) > 1.61:
             ranges.append([offset,stop])
         offset = stop
-    return pack_geometry(path, arrays, atlas, scale, arm, head["mouth_mm"], dict(
+    meta = pack_geometry(path, arrays, atlas, scale, arm, head["mouth_mm"], dict(
                 head_start=offset, face_count=len(np.unique(skull[0]["faces"])),
-                hair_ranges=ranges, pendant=bool(spec["body"].get("pendant",False)),
-                ))
+                hair_ranges=ranges, pendant=bool(spec["body"].get("pendant",False)), **marks,
+                ), skeleton)
+    return dict(meta, rig_report=chosen) if chosen else meta
 
 
-def pack_geometry(path, arrays, atlas, scale, arm, mouth, regions):
+def pack_geometry(path, arrays, atlas, scale, arm, mouth, regions, skeleton=None):
     """Share one seed writer between sheet builds and calibrated existing meshes."""
     p, n, uv, rgb, ids, weights, tris = arrays
-    need(len(np.unique(ids[weights > 0])) == 32, "Incomplete RIG-32")
+    count = len(skeleton.names) if skeleton else 32
+    live = set(np.unique(ids[weights > 0]).tolist())
+    need(len(live) == count, "Incomplete RIG-32" if count == 32 else
+         "Кости без весов: "+", ".join(n for i, n in enumerate(skeleton.names) if i not in live))
     meta = dict(version=1, scale=scale, vertices=len(p), triangles=len(tris),
                 **regions, arm_scale=arm,
                 names=rig.schema.NAMES, parents=[rig.JOINT.get(v, -1) for v in rig.schema.PARENT.values()],
                 rig_sha256=rig.RIG_SHA256, clips=list(cast.CLIPS), tracks=[],
                 mouth_mm=[round(float(v)*scale, 3) for v in mouth])
+    if skeleton:
+        meta.update(names=list(skeleton.names), parents=skeleton.parents, rig_level=skeleton.level,
+                    rig_groups=skeleton.groups, rig_drive=skeleton.rules())
     with ZipFile(path, "x") as z, rig._library() as keys:
         def put(key, value):
             z.writestr(ZipInfo(key), value, compress_type=ZIP_DEFLATED, compresslevel=6)
@@ -63,6 +81,8 @@ def pack_geometry(path, arrays, atlas, scale, arm, mouth, regions):
         for side in rig.schema.SIDES:
             for bone in ("Forearm", "Hand", *rig.schema.FINGERS):
                 rest[rig.JOINT[bone + side], 0] *= arm
+        if skeleton:
+            rest = skeleton.rest * scale
         put("rest", rest.astype("<f4").tobytes())
         for key in keys.files:
             if key == "rest":
@@ -70,6 +90,9 @@ def pack_geometry(path, arrays, atlas, scale, arm, mouth, regions):
             data = keys[key].copy()
             if ".translation." in key:
                 data[:,1:] = (data[:,1:].astype(float)*scale).astype("<f4")
+            put(key, data.tobytes())
+            meta["tracks"].append(key)
+        for key, data in (skeleton.tracks(keys) if skeleton else {}).items():
             put(key, data.tobytes())
             meta["tracks"].append(key)
         buf = io.BytesIO()
@@ -104,7 +127,7 @@ def invoke(root, tmp, script, *args):
     return json.loads(next(line[10:] for line in log.splitlines() if line.startswith("NATIVE_OK ")))
 
 
-def create(project, alias, spec, *, references=None):
+def create(project, alias, spec, *, references=None, rig_level="core"):
     cast.valid_id(alias)
     need(not project.is_relative_to(cast.HOME.resolve()), "Use a project outside the skill")
     gd.empty_dir(project)
@@ -120,11 +143,16 @@ def create(project, alias, spec, *, references=None):
         source=root/"source"/alias
         source.mkdir(parents=True)
         if references is None:
-            meta=write_seed(source/"base.gdseed",spec)
+            meta=write_seed(source/"base.gdseed",spec,rig_level)
         else:
             spec,meta=references.build(source,alias,spec)
             if spec["body"].get("cut")=="dress":
                 shutil.copyfile(pair.KATE/"studio_cyc.gdshader",root/"studio_cyc.gdshader")
+        level=meta.get("rig_level","core")
+        if level!="core":
+            spec["rig"]=level
+        else:
+            spec.pop("rig",None)
         cast.write(source/"design.json",spec)
         take=reel(alias,meta["scale"])
         validate(take,root)
@@ -135,6 +163,10 @@ def create(project, alias, spec, *, references=None):
                    sha256=cast.sha(base/"actor.tscn"),files={f:cast.sha(base/f) for f in cast.NATIVE_FILES},
                    joints=32,clips=list(cast.CLIPS),mouth_mm=meta["mouth_mm"],
                    source={f:cast.sha(source/f) for f in ("base.gdseed","design.json")})
+        if level!="core":
+            entry.update(joints=len(meta["names"]),rig=dict(level=level,groups=meta["rig_groups"]))
+        if "rig_report" in meta:
+            report["rig"]=meta["rig_report"]
         if (source/"refs.json").is_file():
             entry["refs_sha256"]=cast.sha(source/"refs.json")
         cast.write(root/"cast.json",{alias:entry})

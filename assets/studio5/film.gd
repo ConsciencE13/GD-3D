@@ -254,17 +254,15 @@ func _batch():
             return _fail("Cannot open output stream")
     if job.mode!="check":
         sample(job.times[0])
-        await get_tree().process_frame
-        RenderingServer.force_draw(false)
-        await get_tree().process_frame
+        await RenderingServer.frame_post_draw
     for i in range(job.times.size()):
         var t = job.times[i]
         sample(t)
         rows.append(_report(t))
         if job.mode=="check":
             continue
-        await get_tree().process_frame
-        RenderingServer.force_draw(false)
+        # The viewport already draws this frame. A forced draw would render it twice.
+        await RenderingServer.frame_post_draw
         var image = frame.get_texture().get_image()
         if image==null or image.is_empty() or image.get_size()!=frame.size:
             return _fail("No rendered image")

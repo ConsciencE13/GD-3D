@@ -27,7 +27,7 @@ OFFLINE = 'ERROR: Failed to read the root certificate store.'
 
 
 def godot_binary():
-    override = os.getenv('GODOT4')
+    override = os.getenv('GODOT4') or os.getenv('GODOT')
     local = Path(os.environ.get('LOCALAPPDATA', '.')) / 'Programs/Godot/4.6.3/Godot_v4.6.3-stable_win64_console.exe'
     path = override or (str(local) if local.is_file() else None) or shutil.which('godot4') or shutil.which('godot')
     check(path, 'Set GODOT4 to the Godot console executable')
@@ -36,7 +36,7 @@ def godot_binary():
 
 def probe(project, root, bank):
     (root / 'project.godot').write_text('config_version=5\n', encoding='ascii')
-    for script in ('rig.gd', 'keys.gd'):
+    for script in ('rig.gd', 'keys.gd', 'drive.gd'):
         check(cast.sha(project / script) == cast.sha(gd.TEMPLATE / script), 'Runtime differs from template: '+script)
         shutil.copyfile(gd.TEMPLATE / script, root / script)
     code = (SCRIPTS / 'rig_probe.gd').read_text(encoding='utf8')
@@ -48,7 +48,7 @@ def probe(project, root, bank):
         shutil.copyfile(project / 'cast' / dest.name, dest)
         check(cast.sha(dest) == bank[name]['sha256'], 'Changed during copy: '+name)
     env = os.environ.copy()
-    for key in ('APPDATA', 'LOCALAPPDATA', 'TMP', 'TEMP', 'CODEX_HOME'):
+    for key in ('APPDATA', 'LOCALAPPDATA', 'TMP', 'TEMP'):
         folder = root / key
         folder.mkdir()
         (folder/'write-check').write_bytes(b'OK')

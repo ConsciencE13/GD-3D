@@ -16,9 +16,9 @@ static func _body_regions(ids: PackedInt32Array, v: PackedVector3Array, data: Di
 	for i in regions.size():
 		var bone: String = data.names[ids[4*i]]
 		match bone.get_slice(".", 0):
-			"Clavicle", "Arm", "Forearm":
+			"Clavicle", "Arm", "Forearm", "ArmTwist", "ForearmTwist", "ForearmTwist2":
 				regions[i] = Region.ARM
-			"Hips", "Leg", "Spine", "Spine2", "Chest", "Neck":
+			"Hips", "Leg", "LegTwist", "Spine", "Spine2", "Chest", "Neck":
 				regions[i] = Region.TORSO
 	# The lock tips also have spine weights. Only strands reaching down
 	# in front of the bodice need clearance when the torso expands.

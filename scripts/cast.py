@@ -11,9 +11,11 @@ import tempfile
 from contextlib import contextmanager
 import math
 
+HOME = Path(__file__).resolve().parents[1]
+VERSION = (HOME/"VERSION").read_text("utf-8").strip()
+# Версия генератора пары листов. Она входит в report.json и заголовки его проектов.
 PRODUCT_VERSION = "1.1"
 PRODUCT = "GD-3D " + PRODUCT_VERSION
-HOME = Path(__file__).resolve().parents[1]
 LIBRARY = HOME / "assets" / "cast"
 REFS = ("mira","beach_girl","patrol","relay","vibeman")
 CLIPS = ("Stand","Walk_In_Place","Head_Turn","Hand_Signal","Jump_Roll")
@@ -50,6 +52,8 @@ def catalog():
         raise ValueError("Expected five local references in assets/cast.json")
     for key in REFS:
         path=LIBRARY/(key+".glb")
+        if not path.is_file():
+            raise ValueError(f"Нет эталона {path}. В пакет .skill каталог не входит, возьми полный репозиторий GD-3D")
         if path.resolve()!=path or sha(path)!=rows[key]["sha256"]:
             raise ValueError(f"Reference digest or path mismatch: {path}")
         if load_glb(path)[0]["extras"]["rigSourceSHA256"]!=rows[key]["source_sha256"]:
@@ -195,9 +199,78 @@ def add_actor(project,alias,ref,refs,model=None):
 
 NATIVE_FILES = ("actor.tscn", "mesh.res", "skin.tres", "motion.res", "atlas.res")
 
+def need_glb(bank,ids,advice):
+    """Инструменты для GLB называют причину вместо «No such file»."""
+    for key in ids:
+        if bank[key].get("ref")=="native":
+            raise ValueError(f"{key}: это нативный актёр, файла cast/{key}.glb у него нет. {advice}")
+
+def add_native(project,source,key):
+    """Скопировать нативного актёра из другого проекта. Ни исходник, ни дубль площадки не меняются."""
+    valid_id(key)
+    if source==project:
+        raise ValueError("Для --native укажи другой проект")
+    entry=read(source/"cast.json").get(key,{})
+    if entry.get("ref")!="native":
+        raise ValueError(f"Нет нативного актёра {key} в {source/'cast.json'}. Для GLB используй --model")
+    verify_native(source,key,entry)
+    if "actor.tscn" not in (project/"film.gd").read_text("utf-8-sig"):
+        raise ValueError("Плеер film.gd этой площадки читает только GLB. Создай площадку заново через gd.py init")
+    base,origin=source/"cast"/key,source/"source"/key
+    names=[*NATIVE_FILES,"profile.tres",*entry.get("wardrobe",{})]
+    scripts=["actor.gd","profile.gd"]+["wardrobe.gd"]*("wardrobe" in entry)
+    allowed={"res://native/"+n for n in scripts}|{f"res://cast/{key}/{n}" for n in names}
+    for name in names:
+        if name.endswith((".tscn",".tres")):
+            text=(base/name).read_text("utf8")
+            alien=set(re.findall(r'res://[^"]+',text))-allowed
+            if alien or 'type="GDScript"' in text:
+                raise ValueError(f"Чужая зависимость в {base/name}: {', '.join(sorted(alien)) or 'встроенный сценарий'}")
+    missing=[]
+    for name in scripts:
+        ours,theirs=project/"native"/name,source/"native"/name
+        if not ours.exists():
+            missing.append(name)
+        elif sha(ours) not in {sha(HOME/"assets/native"/name)}|({sha(theirs)} if theirs.is_file() else set()):
+            raise ValueError(f"На площадке другая версия native/{name}. Собери площадку и актёра одной версией навыка")
+    sources=[*entry["source"]]
+    if "refs_sha256" in entry:
+        sources+=["refs.json",*(row["file"] for row in read(origin/"refs.json")["entries"])]
+    with cast_lock(project):
+        registry=project/"cast.json"
+        bank=read(registry)
+        places=project/"cast"/key,project/"source"/key
+        if key in bank or any(os.path.lexists(p) for p in (*places,project/"cast"/(key+".glb"))):
+            raise ValueError(f"Cast ID in use: {key}")
+        if registry.resolve()!=registry or any(p.parent.exists() and p.parent.resolve()!=p.parent for p in places):
+            raise ValueError("Expected local cast files in project")
+        added=[]
+        try:
+            for folder,start,files in ((places[0],base,names),(places[1],origin,sources)):
+                for name in files:
+                    (folder/name).parent.mkdir(parents=True,exist_ok=True)
+                    shutil.copyfile(start/name,folder/name)
+            for name in missing:
+                added.append(project/"native"/name)
+                added[-1].parent.mkdir(exist_ok=True)
+                shutil.copyfile(HOME/"assets/native"/name,added[-1])
+            verify_native(project,key,entry)
+            write(registry,{**bank,key:entry})
+        except Exception:
+            for folder in places:
+                shutil.rmtree(folder,ignore_errors=True)
+            for path in added:
+                path.unlink(missing_ok=True)
+            raise
+    return entry
+
 def verify_native(project, alias, entry):
     base=project/"cast"/valid_id(alias)
-    if (entry.get("format")!="gd-3d-native/1" or entry.get("joints")!=32
+    if __package__:
+        from .rig_levels import record_names
+    else:
+        from rig_levels import record_names
+    if (entry.get("format")!="gd-3d-native/1" or entry.get("joints")!=len(record_names(entry))
             or entry.get("clips")!=list(CLIPS) or entry.get("reference_sha256") is not None
             or set(entry.get("files",{}))!=set(NATIVE_FILES)
             or entry["files"]["actor.tscn"]!=entry.get("sha256")

@@ -1,5 +1,5 @@
 {
-  "version": "1.4.0",
+  "version": "1.5.0",
   "goal": "Импорт, сцена Godot, движок и запуск",
   "requires": {},
   "owns": [
@@ -15,7 +15,8 @@
     "references/transfer.md",
     "tests/test_transfer.py",
     "tests/test_godot_runtime.py",
-    "assets/studio5/takes/*.json"
+    "assets/studio5/takes/*.json",
+    "tests/test_native_cast.py"
   ],
   "match": [
     "godot",

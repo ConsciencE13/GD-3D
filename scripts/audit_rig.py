@@ -210,8 +210,21 @@ def inspect(root, name, receipt):
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
-    ap.add_argument("--out", type=Path, required=True, help="new JSON report in a writable scratch directory")
+    ap.add_argument("--out", type=Path, help="new JSON report in a writable scratch directory")
+    ap.add_argument("--project", type=Path, help="Проверить уровни рига нативных героев проекта, без Godot")
     a = ap.parse_args()
+    if a.project:
+        from rig_levels import audit
+        bank = read(a.project/"cast.json")
+        rows = [audit(a.project, name) for name, entry in bank.items() if entry.get("ref") == "native"]
+        check(rows, "В проекте нет нативных героев")
+        text = json.dumps(rows, ensure_ascii=False, indent=2)
+        if a.out:
+            with a.out.open("x", encoding="utf-8") as f:
+                f.write(text)
+        return print(text)
+    if a.out is None:
+        ap.error("--out is required")
     if a.out.exists() or a.out.is_symlink():
         ap.error("use a new output path")
     refs = catalog()
@@ -227,7 +240,7 @@ def main():
             check(receipts[name]["source_sha256"] == digest and
                   receipts[name]["sha256"] == sha(root / (name + ".glb")), name + ": unverified GLB")
         (root / "project.godot").write_text("config_version=5\n", encoding="ascii")
-        for script in ("rig.gd", "keys.gd"):
+        for script in ("rig.gd", "keys.gd", "drive.gd"):
             shutil.copyfile(TEMPLATE / script, root / script)
         shutil.copyfile(Path(__file__).with_name("rig_probe.gd"), root / "rig_probe.gd")
         env = os.environ.copy()

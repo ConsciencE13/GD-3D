@@ -1,5 +1,5 @@
 {
-  "version": "1.1.0",
+  "version": "1.2.0",
   "goal": "Окружение, масштаб, геометрия и глубина",
   "requires": {
     "godot": 1
@@ -32,6 +32,7 @@
     "environment",
     "landscape",
     "room",
-    "exterior"
+    "exterior",
+    "спальн|кухн|пляж|\\bостров"
   ]
 }

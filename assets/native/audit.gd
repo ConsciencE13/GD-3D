@@ -20,11 +20,12 @@ static func compare(actor: Node, archive: ZIPReader) -> Dictionary:
 	var skel := actor.get_node("Skeleton3D") as Skeleton3D
 	var body := actor.get_node("Skeleton3D/Body") as MeshInstance3D
 	var player := actor.get_node("AnimationPlayer") as AnimationPlayer
-	if skel.get_bone_count()!=32 or body.skin.get_bind_count()!=32 or body.get_node(body.skeleton)!=skel:
+	var bones: int = info.names.size()
+	if bones<32 or skel.get_bone_count()!=bones or body.skin.get_bind_count()!=bones or int(skel.get_meta("rig_bones",32))!=bones or body.get_node(body.skeleton)!=skel:
 		return {"error":"Skeleton or Skin"}
 	var rest := archive.read_file("rest").to_vector3_array()
 	var max_bind := 0.
-	for i in 32:
+	for i in bones:
 		var name: String = info.names[i]
 		if skel.get_bone_name(i)!=name or skel.get_bone_parent(i)!=int(info.parents[i]) or body.skin.get_bind_name(i)!=name:
 			return {"error":"Incorrect hierarchy or bind slot: "+name}
@@ -46,14 +47,14 @@ static func compare(actor: Node, archive: ZIPReader) -> Dictionary:
 	for i in count:
 		var total := 0.
 		for j in range(4*i,4*i+4):
-			if not is_finite(weights[j]) or ids[j]<0 or ids[j]>=32:
+			if not is_finite(weights[j]) or ids[j]<0 or ids[j]>=bones:
 				return {"error":"Invalid weights"}
 			worst = maxf(worst,absf(weights[j]-src[j]))
 			total += weights[j]
 			if weights[j]>0:
 				used[ids[j]]=true
 		norm = maxf(norm,absf(total-1))
-	if used.size()!=32 or worst>1./65535.+1e-7 or norm>4./65535.+1e-7:
+	if used.size()!=bones or worst>1./65535.+1e-7 or norm>4./65535.+1e-7:
 		return {"error":"Lost weight or bone: "+str([worst,norm,used.size()])}
 	var p := archive.read_file("p").to_vector3_array()
 	var tri := archive.read_file("tri").to_int32_array()
@@ -124,7 +125,7 @@ static func compare(actor: Node, archive: ZIPReader) -> Dictionary:
 				max_value=maxf(max_value,absf(value[axis]-original[start+1+axis]))
 	if max_time>1e-7 or max_value>1e-6:
 		return {"error":"Key precision: "+str([max_time,max_value])}
-	return {"godot":Engine.get_version_info().string,"bones":32,"weighted":used.size(),"clips":info.clips,
+	return {"godot":Engine.get_version_info().string,"bones":bones,"weighted":used.size(),"clips":info.clips,
 		"vertices":count,"triangles":info.triangles,"atlas":[png.get_width(),png.get_height()],
 		"shapes":shapes.size(),"tracks":tracks,"keys":keys,"weight_error":worst,"sum_error":norm,
 		"bind_error":max_bind,"key_time_error":max_time,"key_component_error":max_value}

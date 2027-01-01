@@ -1,3 +1,5 @@
 # GD-3D
 
-Используй общие правила из [AGENTS.md](AGENTS.md). Начни с [SKILL.md](SKILL.md) для производства или с [HANDOFF.md](HANDOFF.md) для развития проекта. Загружай только выбранные инструкции.
+@AGENTS.md
+
+Новый чат: сначала CONTEXT.md, затем PLAN.md. Загружай только нужные инструкции из references. Перед сдачей правок прогони `python3 -B -m unittest discover -s tests` и `python3 -B scripts/release.py`.

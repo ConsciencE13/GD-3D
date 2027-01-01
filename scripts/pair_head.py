@@ -290,6 +290,8 @@ class Portrait:
         if np.any(np.diff(t)<=0): raise ValueError('Head sections must descend')
         uv=np.stack(np.meshgrid((ox+.5+u*(w-1))/W,(oy+.5+t*(h-1))/H),axis=-1)
         self.parts.append(_part(g,uv,_grid(rows,cols)))
+        if not hat and not self.cap:
+            self.parts[-1]['grid']=(rows,cols)
         # Bake in strips to keep working set independent of portrait resolution.
         angles=np.linspace(-180,180,w)[None,:]
         a=np.abs(angles)

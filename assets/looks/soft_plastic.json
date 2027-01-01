@@ -1,0 +1,9 @@
+{
+  "label": "Мягкий пластик: обёрнутый свет, широкий блик, тёплый низ, светлый край",
+  "skin": "cinema",
+  "texel_mm": {"face": 0, "body": 0, "objects": 0},
+  "surface": {"nearest": 0, "facet": 0, "painted": 0, "lamp": 1, "wrap": 0.55, "shine": 0.035, "shine_power": 16,
+    "rim": "#ffe9f4", "rim_gain": 0.24, "low": "#ffb89a", "low_gain": 0.55},
+  "objects": {"grime": 0},
+  "finish": {"saturation": 1.10, "halo": 0.35, "halo_from": 0.78}
+}

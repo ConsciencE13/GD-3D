@@ -118,6 +118,36 @@ class ShotMap(unittest.TestCase):
             reel_export.encode(fractional,rgb,f)
             self.assertEqual(reel.inspect(f)["duration"],fractional["duration"])
 
+    def test_colour_is_bt709_in_master_and_pair(self):
+        patches=[(232,96,120),(40,160,170),(220,180,60),(30,40,200)]
+        size=[1280,720]
+        rgb=np.zeros((720,1280,3),np.uint8)
+        for k,c in enumerate(patches):
+            rgb[:,320*k:320*(k+1)]=c
+        def decoded(path, x, y):
+            """Плоскости Y, Cb, Cr и формула BT.709 вручную, без преобразований PyAV."""
+            with av.open(str(path)) as box:
+                frame=next(box.decode(video=0))
+            self.assertEqual((frame.colorspace,frame.color_primaries,frame.color_trc,frame.color_range),(1,1,1,1))
+            yy,cb,cr=[np.frombuffer(p,np.uint8).reshape(p.height,p.line_size).astype(float) for p in frame.planes]
+            luma=(yy[y,x]-16)/219
+            b,r=(cb[y//2,x//2]-128)/224,(cr[y//2,x//2]-128)/224
+            red,blue=luma+1.5748*r,luma+1.8556*b
+            return np.array([red,(luma-.2126*red-.0722*blue)/.7152,blue])*255
+        with tempfile.TemporaryDirectory() as temp:
+            root=Path(temp)
+            raw,master,pair=[root/n for n in ("a.rgb","a.mp4","pair.mp4")]
+            raw.write_bytes(rgb.tobytes()*2)
+            m=dict(count=2,start=0,pts=["0","1/24"],duration="1/12",size=size,rotation=0,
+                   video_origin="0",cuts=[],cut_source="manual",sha256="")
+            reel_export.encode(m,raw,master)
+            m["sha256"]=reel.digest(master)
+            reel_export.encode(m,raw,pair,pair=master)
+            for k,c in enumerate(patches):
+                self.assertLess(np.abs(decoded(master,320*k+160,360)-c).max(),4,c)
+                for x in (0,544):  # слева референс (второе сжатие), справа рендер
+                    self.assertLess(np.abs(decoded(pair,x+135*k+68,200)-c).max(),7,(c,x))
+
     def test_trim_and_edge_padding(self):
         with tempfile.TemporaryDirectory() as temp:
             src, dest = [Path(temp)/p for p in ["pcm.mov","mix.wav"]]
@@ -129,9 +159,28 @@ class ShotMap(unittest.TestCase):
                 pcm.pts,pcm.sample_rate,pcm.time_base=0,48000,F(1,48000)
                 mux.mux(a.encode(pcm))
                 mux.mux(a.encode())
+            # Дорожка кончается на 10 мс раньше: меньше двух кадров, тишина дописана и записана в отчёт.
             m=dict(meta(),sha256=reel.digest(src),video_origin="1/100")
-            with self.assertRaisesRegex(ValueError,"Uncovered"):
-                reel_export.sound(m,src,dest,False)
+            report=reel_export.sound(m,src,dest,False)
+            self.assertEqual((report["tail"],report["tail_frames"],report["silence"]),(480,.225,"tolerance"))
+            dest.unlink()
+            # Средний кадр 2/45 с, допуск 4266 сэмплов. На сэмпл больше уже отказ.
+            for edge,fits in ((4266,True),(4267,False)):
+                for sign in (1,-1):
+                    late=dict(m,video_origin=str(F(sign*edge,48000)))
+                    with self.subTest(edge=edge,sign=sign):
+                        if fits:
+                            report=reel_export.sound(late,src,dest,False)
+                            self.assertEqual(report["tail" if sign>0 else "lead"],edge)
+                            dest.unlink()
+                        else:
+                            with self.assertRaisesRegex(ValueError,"Uncovered"):
+                                reel_export.sound(late,src,dest,False)
+                            self.assertEqual(reel_export.sound(late,src,dest,True)["silence"],"pad")
+                            dest.unlink()
+            exact=dict(m,video_origin="0")
+            self.assertEqual(reel_export.sound(exact,src,dest,False)["silence"],"none")
+            dest.unlink()
             self.assertEqual(reel_export.sound(m,src,dest,True)["tail"],480)
             with wave.open(str(dest),"rb") as track:
                 self.assertEqual(track.readframes(12800),data[:,960:].tobytes()+bytes(480*4))

@@ -12,7 +12,7 @@ ROOT=Path(__file__).resolve().parents[1]
 
 def run(target,*args):
     cmd=[sys.executable, "-B", str(ROOT/"scripts"/target), *map(str,args)]
-    proc=subprocess.run(cmd,cwd=work,env=dict(os.environ,CODEX_HOME=str(work/"absent"),PYTHONUTF8="1"),
+    proc=subprocess.run(cmd,cwd=work,env=dict(os.environ,PYTHONUTF8="1"),
                         capture_output=True,encoding="utf-8")
     if proc.returncode:
         raise SystemExit(proc.stderr[-1600:])

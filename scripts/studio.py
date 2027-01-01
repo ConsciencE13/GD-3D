@@ -209,8 +209,9 @@ def _male_crown(skull, head):
 
 
 class References:
-    def __init__(self, figure):
+    def __init__(self, figure, rig="core"):
         self.figure = figure
+        self.rig = rig
         self.female = isinstance(studio_body.FIGURES[figure], studio_body.Female)
 
     def build(self, source, alias, spec):
@@ -242,7 +243,8 @@ class References:
         studio_body.shape(trunk, self.figure)
         coat = studio_costume.dress(trunk, coat, self.figure)
         meta = native.write_geometry(source/"base.gdseed", spec, trunk, coat,
-                                     report["body_fit"], skull, face, report["head_fit"])
+                                     report["body_fit"], skull, face, report["head_fit"],
+                                     rig_level=self.rig)
         return spec, meta
 
 
@@ -251,9 +253,11 @@ def main():
     parser.add_argument("project", type=Path)
     parser.add_argument("--figure", choices=studio_body.FIGURES, required=True)
     parser.add_argument("--id")
+    parser.add_argument("--rig", choices=("core", "hands", "full"),
+                        help="Уровень рига. Без ключа лучший возможный для этой сетки")
     args = parser.parse_args()
     return native.create(args.project.resolve(), args.id or args.figure, None,
-                         references=References(args.figure))
+                         references=References(args.figure, args.rig))
 
 
 if __name__ == "__main__":

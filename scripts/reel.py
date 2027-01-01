@@ -6,12 +6,17 @@ from fractions import Fraction as F
 import hashlib
 import json
 import math
+import os
 from pathlib import Path
 import sys
 
 import av
 import numpy as np
 from PIL import Image, ImageDraw
+
+
+REPEAT = .002  # доля пикселей, изменившихся больше чем на 8 из 255. На рилсе повторы до .0008, движение от .006
+NEAR = 6  # соседних переходов с каждой стороны: больше паузы между позами при съёмке «через шесть»
 
 
 def digest(path):
@@ -31,6 +36,12 @@ def at(frame):
     return frame.pts * F(frame.time_base)
 
 
+def matrix(frame):
+    """HD без указанной матрицы проигрыватели читают как BT.709, а swscale как BT.601."""
+    unknown = frame.colorspace == 2 and frame.format.name.startswith(("yuv", "nv", "p01"))
+    return "ITU709" if unknown and max(frame.width, frame.height) >= 1280 else None
+
+
 def short_dark(levels):
     """Короткие тёмные интервалы с двумя светлыми соседями."""
     runs = []
@@ -46,20 +57,75 @@ def short_dark(levels):
     return runs
 
 
+def rhythm(times, end, tick):
+    """Отличить постоянную частоту с округлёнными контейнером метками от переменной."""
+    n = len(times)
+    step = end / n
+    if all(t == i * step for i, t in enumerate(times)):
+        return "cfr", 1 / step
+    # Округление сдвигает метку не дальше одного деления. Крупное деление само меняет ритм.
+    mean = times[-1] / (n - 1) if n > 1 else step
+    if tick * 8 > mean or abs(end - n * mean) > 2 * tick:
+        return "vfr", None
+    usual = [F(r * 1000, 1001) for r in (24, 30, 48, 60, 120)] + [F(r) for r in (24, 25, 30, 48, 50, 60, 100, 120)]
+    for rate in sorted(usual, key=lambda r: abs(r - 1 / mean)) + [1 / mean]:
+        if all(abs(t - i / rate) <= tick for i, t in enumerate(times)):
+            return "cfr_rounded", rate if rate in usual else rate.limit_denominator(1001)
+    return "vfr", None
+
+
+def fades(levels):
+    """Первые кадры подъёма после плавного ухода в чёрное. Резкие границы находит edges."""
+    def gradual(edge, way):
+        """Дойти от чёрного до света. Шаг плавного перехода меньше половины подъёма."""
+        last, step = levels[edge], 0
+        for i in range(edge + way, edge + 61 * way, way):
+            if not 0 <= i < len(levels) or levels[i] < last - 2:
+                return False
+            step, last = max(step, levels[i] - last), levels[i]
+            if last >= 40:
+                return step < 20
+        return False
+
+    found, start = [], None
+    for i, level in enumerate([*levels, 255]):
+        if level <= 16:
+            start = i if start is None else start
+        elif start is not None:
+            floor = min(levels[start:i]) + 1
+            dark = [k for k in range(start, i) if levels[k] <= floor]
+            if gradual(dark[0], -1) and gradual(dark[-1], 1):
+                found.append(dark[-1] + 1)
+            start = None
+    return found
+
+
+def intact(container, name):
+    """Кадры первого потока. Обрыв чтения называем по-русски и с номером кадра."""
+    i = 0
+    try:
+        for i, frame in enumerate(container.decode(video=0), 1):
+            yield frame
+    except av.FFmpegError as exc:
+        raise ValueError(f"Файл повреждён или обрезан: {name} не читается после {i} кадров ({exc.strerror})") from exc
+
+
 def inspect(path, start=0, stop=None, seconds=None):
     if start < 0 or (stop is not None and stop <= start) or (seconds is not None and seconds <= 0):
         raise ValueError("Пустой или отрицательный диапазон")
     if not path.is_file():
         raise ValueError(f"Укажите локальное видео: {path}")
-    times, differences, levels = [], [], []
-    last = None
+    times, differences, levels, damaged, repeats = [], [], [], [], []
+    last = before = None
     with av.open(str(path)) as c:
         if not c.streams.video:
             raise ValueError("Нет видеодорожки")
         stream = c.streams.video[0]
         audio = c.streams.audio
         nominal = stream.average_rate
-        for i, frame in enumerate(c.decode(video=0)):
+        # При нескольких потоках FFmpeg теряет отметку об ошибке внутри кадра.
+        stream.codec_context.thread_count = 1
+        for i, frame in enumerate(intact(c, path.name)):
             if i < start:
                 continue
             t = at(frame)
@@ -77,10 +143,18 @@ def inspect(path, start=0, stop=None, seconds=None):
                 raise ValueError('Размер меняется внутри отрывка')
             if frame.rotation != rotation:
                 raise ValueError("Поворот меняется внутри отрывка")
-            a = frame.reformat(54, 96, 'rgb24').to_ndarray().astype(np.int16)
+            # Декодер прячет ошибку потока и отдаёт испорченную картинку с верной меткой.
+            if frame.is_corrupt or frame.decode_error_flags:
+                damaged.append(len(times))
+            a = frame.reformat(54, 96, 'rgb24', src_colorspace=matrix(frame)).to_ndarray().astype(np.int16)
             levels.append(float(a.mean()))
             differences.append(round(float(np.abs(a - last).mean()), 4) if last is not None else 0)
             last = a
+            # Повтор ищем в полном кадре: после сжатия до 54×96 он неотличим от медленного движения.
+            gray = frame.to_ndarray(format='gray').astype(np.int16)
+            if before is not None and float((np.abs(gray - before) > 8).mean()) < REPEAT:
+                repeats.append(len(times))
+            before = gray
             times.append(t)
             dt = frame.duration * F(frame.time_base) if frame.duration else None
         else:
@@ -97,14 +171,14 @@ def inspect(path, start=0, stop=None, seconds=None):
             raise ValueError(f"Граница между кадрами. Выберите --stop {options}")
         if seconds and end < seconds:
             raise ValueError('Исходник короче запрошенной длительности')
-        step = end / len(times)
-        constant = all(t == i * step for i, t in enumerate(times))
+        cadence, rate = rhythm(times, end, F(stream.time_base))
         audio_t = (audio[0].start_time * F(audio[0].time_base)
                    if audio and audio[0].start_time is not None else None)
         return dict(sha256=digest(path), start=start, count=len(times), size=size, rotation=rotation,
-                    video_origin=str(origin), duration=str(end), fps=str(1 / step) if constant else 'VFR',
+                    video_origin=str(origin), duration=str(end), fps=str(rate) if rate else 'VFR', cadence=cadence,
                     nominal_fps=str(nominal), pts=list(map(str, times)), difference=differences,
-                    short_dark=short_dark(levels),
+                    short_dark=short_dark(levels), fades=fades(levels), damaged=damaged,
+                    repeats=repeats,
                     audio_streams=len(audio), audio_offset=str(audio_t - origin) if audio_t is not None else None)
 
 
@@ -121,7 +195,7 @@ def sequence(path, start, n):
 def thumbnail(frame, width, height):
     rotation = frame.rotation
     if rotation % 90:
-        image = frame.to_image().rotate(rotation, expand=True)
+        image = frame.to_image(src_colorspace=matrix(frame)).rotate(rotation, expand=True)
         image.thumbnail((width, height))
         return image
     if rotation % 180:
@@ -129,7 +203,7 @@ def thumbnail(frame, width, height):
     scale = min(1, width / frame.width, height / frame.height)
     image = frame.to_image(width=max(1, round(frame.width * scale)),
                            height=max(1, round(frame.height * scale)),
-                           interpolation="BICUBIC")
+                           interpolation="BICUBIC", src_colorspace=matrix(frame))
     return image.rotate(rotation, expand=True) if rotation else image
 
 
@@ -160,7 +234,14 @@ def sheets(folder, source, meta, render=None):
 def edges(meta, threshold):
     if not 0 < threshold <= 255:
         raise ValueError("Порог должен быть больше 0 и не выше 255")
-    return [i for i, v in enumerate(meta['difference']) if i and v >= threshold]
+    row = meta['difference']
+    found = []
+    for i, v in enumerate(row):
+        near = row[max(1, i - NEAR):i] + row[i + 1:i + NEAR + 1]
+        # Похожие планы дают скачок ниже порога, но он в разы больше соседних шагов.
+        if i and (v >= threshold or near and v >= max(threshold / 3, 3 * max(near))):
+            found.append(i)
+    return sorted({*found, *meta.get('fades', [])})
 
 
 def check_cuts(cuts, n):
@@ -182,7 +263,47 @@ def shot(index, lo, hi):
     }
 
 
+def spans(numbers):
+    """[3, 4, 5, 9] -> «3–5, 9»."""
+    runs = []
+    for i in numbers:
+        if runs and i == runs[-1][1] + 1:
+            runs[-1][1] = i
+        else:
+            runs.append([i, i])
+    return ", ".join(str(a) if a == b else f"{a}–{b}" for a, b in runs)
+
+
+def period(rows):
+    """Шаг повторов, если его держит большинство промежутков."""
+    gaps = [b - a for a, b in zip(rows, rows[1:])]
+    step = max(set(gaps), key=gaps.count) if len(gaps) > 1 else 0
+    return step if step > 1 and gaps.count(step) >= .6 * len(gaps) else None
+
+
+def rests(repeats, cuts, count):
+    """Повторы по планам: номер плана, кадры и шаг, если он выдержан."""
+    bounds = [0, *cuts, count]
+    for k, (lo, hi) in enumerate(zip(bounds, bounds[1:]), 1):
+        rows = [i for i in repeats if lo < i < hi]
+        if not rows:
+            continue
+        text = f"план {k}: {spans(rows)}"
+        if len(rows) == hi - lo - 1:
+            text += ", план неподвижен"
+        elif period(rows):
+            text += f", шаг {period(rows)}"
+        yield text
+
+
+def vacant(path):
+    """Занятую папку называем до декодирования, а не после него."""
+    if os.path.lexists(path):
+        raise FileExistsError(f"Укажите новую папку, уже существует: {path}")
+
+
 def scan(args):
+    vacant(args.out)
     m = inspect(args.source, args.start, args.stop, args.seconds)
     n = m["count"]
     suggested = edges(m, args.threshold)
@@ -213,9 +334,17 @@ def scan(args):
     if args.sheets:
         sheets(out / "sheets", args.source, m)
     rate = "VFR" if m["fps"] == "VFR" else m["fps"] + " fps"
+    if m["cadence"] == "cfr_rounded":
+        rate += ", метки округлены контейнером"
     print(f"{n} кадров | {rate} | {m['duration']} с | {m['cut_source']} {cuts}")
     if m["short_dark"]:
         print("Проверьте короткие затемнения [начало, конец):", m["short_dark"])
+    if m["repeats"]:
+        print(f"Повторы кадров: {len(m['repeats'])} |", "; ".join(rests(m["repeats"], cuts, n)))
+    if m["damaged"]:
+        print(f"Повреждены кадры: {spans(m['damaged'])}. Найдите целый файл или учтите их в сверке")
+        return 2
+    return 0
 
 
 def pcm_signature(path, meta):
@@ -261,6 +390,7 @@ def compare_sound(source, m, render, r):
 
 
 def audit(args):
+    vacant(args.out)
     m = json.loads((args.ledger / "timing.json").read_text(encoding="utf-8-sig"))
     if m["sha256"] != digest(args.source):
         raise ValueError("Исходник не соответствует разметке")
@@ -269,7 +399,7 @@ def audit(args):
         raise ValueError("Повреждена разметка timing.json")
     r = inspect(args.render)
     fields = ("size", "rotation", "count", "pts", "duration")
-    failures = [key for key in fields if m[key] != r[key]]
+    failures = [key for key in fields if m[key] != r[key]] + ["damaged"] * bool(r["damaged"])
     threshold = args.threshold if args.threshold is not None else m["threshold"]
     detected = edges(r, threshold)
     cuts = m["cuts"]
@@ -278,7 +408,12 @@ def audit(args):
                   short_dark=dict(source=m["short_dark"], render=r["short_dark"]),
                   check_missing=sorted(set(cuts) - set(detected)),
                   check_extra=sorted(set(detected) - set(cuts)), errors=failures,
+                  damaged=dict(source=m.get("damaged"), render=r["damaged"]),
                   first_pts_mismatch=first, visual_review="pending")
+    if "repeats" in m:
+        # Рисунок удержаний заметен в движении, но ошибкой времени не считается.
+        report["repeats"] = dict(missing=sorted(set(m["repeats"]) - set(r["repeats"])),
+                                 extra=sorted(set(r["repeats"]) - set(m["repeats"])))
     if args.audio:
         try:
             report["pcm"] = compare_sound(args.source, m, args.render, r)
@@ -288,7 +423,9 @@ def audit(args):
             failures.append(str(exc))
     review = (report["check_missing"] or report["check_extra"] or m["cut_source"] == "suggested"
               or (args.strict_dark and any(report["short_dark"].values())))
-    report["timing_status"] = "failed" if failures else ("review" if review else "matched")
+    # Сверено только время. Ролик с чужой картинкой тоже проходит, поэтому статус это называет.
+    report["timing_status"] = "failed" if failures else ("review" if review else "timing_matched")
+    report["picture"] = "not_compared"
     report["static_shots"] = [
         lo for lo, hi in zip([0, *cuts], [*cuts, m["count"]])
         if hi <= r["count"] and hi - lo > 3 and max(r["difference"][lo + 1:hi]) < 0.2
@@ -299,9 +436,16 @@ def audit(args):
     write(out / "audit.json", report)
     if args.sheets and m["count"] == r["count"]:
         sheets(out / "pairs", args.source, m, args.render)
-    print(f"{report['timing_status']} | пропуски {report['check_missing']} | лишние {report['check_extra']}")
+    print(f"{report['timing_status']} | пропуски {report['check_missing']} | лишние {report['check_extra']}"
+          " | картинка не сравнивалась")
     if any(report["short_dark"].values()):
         print("Проверьте короткие затемнения:", report["short_dark"])
+    if any(report.get("repeats", {}).values()):
+        print(f"Удержания кадров расходятся: пропущено {spans(report['repeats']['missing']) or 'нет'}"
+              f", лишние {spans(report['repeats']['extra']) or 'нет'}")
+    for name, rows in (("исходнике", m.get("damaged")), ("рендере", r["damaged"])):
+        if rows:
+            print(f"Повреждены кадры в {name}: {spans(rows)}")
     if failures:
         print("Ошибки:", failures)
         return 1

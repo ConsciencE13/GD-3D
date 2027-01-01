@@ -1,0 +1,16 @@
+{
+  "format": "gd-3d-toon/1",
+  "name": "Юна",
+  "seed": 4,
+  "body": {"leg": 0.21, "torso": 0.30, "arm": 0.205, "shoulder": 0.108, "stance": 0.060, "belly": 0.94, "hand": 1.0, "cuff": 0.058, "hood": true},
+  "face": {"size": [0.222, 0.218, 0.200], "jaw": 0.86, "cheek": 1.06, "ear": 0.20, "nose": [0.105, 0.085, 0.13], "nose_y": 0.26,
+           "nose_blend": 0.030, "eye": [0.385, 0.02, 0.305, 0.375], "eye_sink": 0.52, "mouth_y": 0.56, "mouth_w": 0.27,
+           "mouth_open": 1.05, "lip": 0.045, "mood": 0.8},
+  "hair": {"kind": "balls", "count": 62, "radius": 0.050, "hairline": 0.70, "crease": 190.0, "buns": [[0.70, 1.04, -0.10, 0.082], [-0.70, 1.04, -0.10, 0.082]]},
+  "brow": {"length": 0.25, "radius": 0.0095, "gap": 0.30, "arch": 0.10, "grooves": 0},
+  "eye": {"iris": 0.66, "pupil": 0.52, "upper": 0.95, "lower": 0.85, "lashes": 3},
+  "colors": {"skin": "#9a5b3c", "blush": "#b9483c", "lid": "#8a4c33", "lip": "#8e3f38", "hair": "#1c6f78", "hair_tip": "#39b3a4", "brow": "#123f48",
+             "shirt": "#ef6f4e", "stripe": "#ef6f4e", "trim": "#f6cf65", "pants": "#2f3566", "shoe": "#f3ead8", "sole": "#f6cf65",
+             "iris": "#6b3a1c", "iris_low": "#d99336", "white": "#fbf7f0", "teeth": "#fbf7ee", "tongue": "#e0646a", "gum": "#7a1f2b", "lash": "#1a1016"},
+  "stripes": [0.0, 0.5]
+}

@@ -30,6 +30,7 @@
               "enum": [
                 "linear",
                 "smooth",
+                "spline",
                 "hold"
               ]
             },

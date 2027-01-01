@@ -10,7 +10,8 @@ from pathlib import Path
 import shutil
 import sys
 
-from cast import HOME, read, valid_id
+from cast import HOME, read, sha, valid_id
+from timeline import frame_count
 
 ASSETS = HOME / "assets" / "expression"
 # Brow height, slope, one-sided lift, narrowing, cheek lift, nose, corners, lip pressure.
@@ -57,7 +58,7 @@ def timeline(project, take, ledger):
         cuts = [s["first"] for s in take["shots"]][1:]
     else:
         fps = take["fps"]
-        times = [i/fps for i in range(round(fps*take["duration"]))]
+        times = [i/fps for i in range(frame_count(take["duration"],fps))]
         cuts = [bisect_left(times, s["at"]) for s in take["shots"][1:]]
     need(times and times[0] == 0 and all(number(t, 0, take["duration"]) for t in times)
          and times[-1] < take["duration"] and all(a < b for a,b in zip(times,times[1:])),
@@ -190,6 +191,38 @@ def profile(row):
     return row
 
 
+def basis(take):
+    """Поля дубля, от которых зависят строки слоя."""
+    return dict(fps=take["fps"], duration=take["duration"],
+                shots=[s.get("first", s.get("at")) for s in take["shots"]])
+
+
+def stale(project):
+    """Чем текущий дубль отличается от того, под который собран слой лица. Пусто, если слой подходит."""
+    path = project/"expression"/"performance.json"
+    if not path.is_file():
+        return []
+    book = read(path)
+    source = book.get("source")
+    if not source:
+        return ["слой лица собран старой версией, его дубль неизвестен: пересобери expression.py"]
+    take, bank = read(project/"take.json"), read(project/"cast.json")
+    now, then = basis(take), source["take"]
+    names = dict(fps="fps", duration="длительность", shots="границы планов")
+    found = [f"{names[k]} {then[k]} → {now[k]}" for k in names if now[k] != then[k]]
+    roster = {a["id"]: a["cast"] for a in take["actors"]}
+    for role, old in source["models"].items():
+        if roster.get(role) != book["roles"][role]["cast"]:
+            found.append(f"роль {role} снята или отдана другому актёру")
+        elif bank.get(roster[role], {}).get("sha256") != old:
+            found.append(f"модель роли {role} заменена")
+    for name, digest in source["files"].items():
+        file = project/name
+        if not found and (not file.is_file() or sha(file) != digest):
+            found.append("дубль правили после сборки, сверь позы и свет" if name == "take.json" else f"{name} изменён")
+    return ["слой лица устарел (" + "; ".join(found) + "): пересобери expression.py"] if found else []
+
+
 def compile_score(project, score, ledger=None, folder=None):
     take, cast = read(project/"take.json"), read(project/"cast.json")
     need(score.get("version")==1 and set(score)=={"version","roles"} and score["roles"],
@@ -198,6 +231,7 @@ def compile_score(project, score, ledger=None, folder=None):
     roster = {a["id"]:a["cast"] for a in take["actors"]}
     profiles = read(ASSETS/"profiles.json")
     roles = {}
+    files = ["take.json"]
     for key, cue in score["roles"].items():
         need(valid_id(key) in roster and roster[key] in cast, f"Unknown role {key}")
         spec = cue["profile"]
@@ -207,6 +241,7 @@ def compile_score(project, score, ledger=None, folder=None):
             path = (project / take["animation_file"]).resolve(strict=True)
             need(path.is_relative_to(project.resolve()), "Expected a project animation")
             data = read(path)
+            files.append(path.relative_to(project.resolve()).as_posix())
             acting = (data["columns"], data[cue["acting"]])
         frames = bake(cue, times, bounds, acting)
         role = {"profile":layout, "cast":roster[key], "frames":frames}
@@ -229,7 +264,9 @@ def compile_score(project, score, ledger=None, folder=None):
                 frame.extend([None,None,None])
         roles[key] = role
     return dict(version=1, columns=[*FIELDS,"lid_a","lid_b","opening","shape","seal"],
-                pts=times, cuts=bounds[1:-1], roles=roles)
+                pts=times, cuts=bounds[1:-1], roles=roles,
+                source=dict(take=basis(take), files={name: sha(project/name) for name in files},
+                            models={key: cast[role["cast"]].get("sha256") for key, role in roles.items()}))
 
 
 def build(project, score, out, ledger=None, copy=False):

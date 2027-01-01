@@ -1,0 +1,17 @@
+{
+  "format": "gd-3d-toon/1",
+  "name": "Бруно",
+  "seed": 11,
+  "body": {"leg": 0.22, "torso": 0.33, "arm": 0.215, "shoulder": 0.122, "stance": 0.066, "belly": 1.06, "hand": 1.12, "cuff": 0.064, "hood": false},
+  "face": {"size": [0.205, 0.225, 0.195], "jaw": 0.93, "cheek": 1.0, "ear": 0.30, "nose": [0.27, 0.235, 0.29], "nose_y": 0.20,
+           "nose_blend": 0.018, "eye": [0.36, 0.13, 0.30, 0.335], "eye_sink": 0.50, "mouth_y": 0.60, "mouth_w": 0.34,
+           "mouth_open": 0.95, "lip": 0.085, "mood": 0.35},
+  "hair": {"kind": "locks", "count": 58, "length": 0.19, "radius": 0.021, "hairline": 0.60, "lift": 0.75, "sweep": [0.35, 0.35, -0.45],
+           "mess": 0.16, "fall": 0.45, "curl": 0.10},
+  "brow": {"length": 0.34, "radius": 0.017, "gap": 0.36, "arch": 0.05, "grooves": 3},
+  "eye": {"iris": 0.50, "pupil": 0.56, "upper": 0.62, "lower": 0.66, "lashes": 0},
+  "colors": {"skin": "#dca184", "blush": "#cf6450", "lid": "#cf8f76", "lip": "#b5604f", "hair": "#b8521f", "hair_tip": "#e08a35", "brow": "#9a4119",
+             "shirt": "#1f5a63", "stripe": "#e9dcc0", "trim": "#d9962e", "pants": "#7a5a3c", "shoe": "#3a3f4c", "sole": "#d8cbb0",
+             "iris": "#3f6f5c", "iris_low": "#9dbb77", "white": "#f4ecdc", "teeth": "#eadfc0", "tongue": "#c4625c", "gum": "#7b2320", "lash": "#3a2018"},
+  "stripes": [17.0, 0.55]
+}

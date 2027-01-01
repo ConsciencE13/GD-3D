@@ -91,14 +91,14 @@ func build() -> void:
 	actor.free()
 	var copy := (ResourceLoader.load(folder+"wardrobe.tscn","PackedScene",ResourceLoader.CACHE_MODE_IGNORE_DEEP) as PackedScene).instantiate()
 	var bones := copy.get_node("Skeleton3D") as Skeleton3D
-	if bones.get_child_count()!=parts.size() or bones.get_bone_count()!=32:
+	if bones.get_child_count()!=parts.size() or bones.get_bone_count()!=int(bones.get_meta("rig_bones",32)):
 		return fail("Bad wardrobe or skeleton size")
 	var cursor:=0
 	var error:=0.
 	for node in bones.get_children():
 		var ids: PackedInt32Array=node.mesh.get_meta("source_ids")
 		var local: Array=node.mesh.surface_get_arrays(0)
-		if node.get_node(node.skeleton)!=bones or node.skin.get_bind_count()!=32 or node.get_blend_shape_count()!=12:
+		if node.get_node(node.skeleton)!=bones or node.skin.get_bind_count()!=bones.get_bone_count() or node.get_blend_shape_count()!=12:
 			return fail("Missing morph or skin")
 		for i in local[Mesh.ARRAY_INDEX]:
 			if ids[i]!=tri[cursor]:

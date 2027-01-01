@@ -1,0 +1,416 @@
+#!/usr/bin/env python3
+"""Play a take staged over a video reference: blocking.json channels in, exact RGB frames out."""
+from __future__ import annotations
+import argparse
+import json
+import math
+import os
+from pathlib import Path
+import re
+import shutil
+import subprocess
+import sys
+import tempfile
+import time
+sys.dont_write_bytecode = True
+
+import cast
+import gd
+from rig_schema import NAMES
+import shotmap
+from timeline import need, number
+try:
+    import rig_levels  # Optional: actors with phalanges, twist and face bones.
+except ImportError:
+    rig_levels = None
+
+SOURCE = cast.HOME/"assets/reference"
+FILES = ("take_player.gd", "take_player.tscn", "take_ik.gd", "take_text.gd", "shot_clock.gd", "focus.gdshader")
+FOLDER = "reference"
+STALL = 240  # Seconds without a new frame. The total length of a take is not limited.
+CAMERA = {"pos": (3,), "quat": (4,), "aim": (3,), "roll": (1,), "fov": (1,)}
+REACH = {"": (3,), "_xy": (3,), "_rot": (3, 4), "_pole": (3,), "_mix": (1,)}
+PROP = {"pos": (3,), "rot": (3, 4), "parent": (1,), "visible": (1,)}
+
+
+def actor_bones(entry):
+    """Bones of this actor's own rig. A record without the rig field is plain RIG-32."""
+    if entry.get("rig") is None:
+        return NAMES
+    need(rig_levels, "У актёра расширенный риг, а в этой копии навыка нет scripts/rig_levels.py")
+    return rig_levels.record_names(entry)
+
+
+def channel(name):
+    """(kind, owner, detail, allowed widths), or None for a channel the player does not read."""
+    head, _, tail = name.partition(".")
+    if head == "camera" and tail in CAMERA:
+        return "camera", None, tail, CAMERA[tail]
+    if name == "focus.depth":
+        return "focus", None, "depth", (1,)
+    if head == "text" and tail and not tail.endswith("_xy"):
+        return "text", tail, "", (1, 3)
+    if head in ("camera", "text", "focus"):
+        return None
+    if tail == "root":
+        return "actor", head, "root", (3, 4)
+    if tail.startswith("bone."):
+        bone = tail[5:]
+        return "actor", head, "bone", (3,) if bone.endswith(".pos") else (3, 4)
+    if tail in ("hand.L", "hand.R"):
+        return "actor", head, "hand", (1,)
+    if row := re.fullmatch(r"reach\.([LR])(|_xy|_rot|_pole|_mix)", tail):
+        return "actor", head, "reach", REACH[row[2]]
+    if tail in PROP:
+        return "prop", head, tail, PROP[tail]
+    return None
+
+
+def names(doc):
+    """Group the tracks by owner. Everything unknown is listed, never silently dropped."""
+    out = dict(actor=[], prop=[], text=[], unused=[], anchors=[])
+    for name, rows in doc["tracks"].items():
+        row = channel(name)
+        if name.endswith("_xy"):
+            out["anchors"].append(name)
+        elif row is None:
+            out["unused"].append(name)
+        if row and row[0] in out and row[1] not in out[row[0]]:
+            out[row[0]].append(row[1])
+        if row:
+            sizes = {len(v) for v in rows if v is not None}
+            need(sizes <= set(row[3]), f"{name}: чисел в ключе {sorted(sizes)}, нужно {' или '.join(map(str, row[3]))}")
+    both = set(out["actor"]) & set(out["prop"])
+    need(not both, f"Одно имя у актёра и предмета: {', '.join(sorted(both))}")
+    return out
+
+
+def inspect(doc, stage, bank=None, shapes=()):
+    """Everything that can be refused before the engine starts."""
+    tracks, count = doc["tracks"], len(doc["pts"])
+    need(doc["version"] == 1 and count and all(len(v) == count for v in tracks.values()),
+         "blocking.json повреждён: длина каналов не совпадает с числом кадров")
+    found = names(doc)
+    def at(name, i):
+        return tracks[name][i] if name in tracks else None
+    for i in range(count):
+        need(at("camera.pos", i) and at("camera.fov", i), f"Кадр {i}: нужны camera.pos и camera.fov")
+        quat, aim = at("camera.quat", i), at("camera.aim", i)
+        need(quat or aim, f"Кадр {i}: нужен camera.quat или camera.aim")
+        need(not (quat and aim), f"Кадр {i}: заданы сразу camera.quat и camera.aim")
+        need(not aim or math.dist(aim, at("camera.pos", i)) > 1e-5, f"Кадр {i}: камера совпала с целью")
+        need(1 < at("camera.fov", i)[0] < 175, f"Кадр {i}: camera.fov вне 1..175")
+        depth = at("focus.depth", i)
+        need(not depth or depth[0] > 0, f"Кадр {i}: focus.depth должен быть больше 0")
+        for who in found["actor"]:
+            for side in "LR":
+                key = f"{who}.reach.{side}"
+                seen = at(key+"_xy", i)
+                need(not (at(key, i) and seen), f"Кадр {i}: заданы сразу {key} и {key}_xy")
+                need(not seen or seen[2] > 0, f"Кадр {i}: глубина {key}_xy должна быть больше 0")
+    need(stage.get("version") == 1, "stage.json: нужна version 1")
+    actors, props, texts = (stage.get(k, {}) for k in ("actors", "props", "text"))
+    need(all(all(s in "LR" and len(s) == 1 for s in v.get("reach", {})) for v in actors.values()),
+         "stage.json: стороны reach это L и R")
+    for group, have, title in (("actor", actors, "actors"), ("prop", props, "props"), ("text", texts, "text")):
+        for key in found[group]:
+            need(key in have, f"stage.json: нет записи {title}.{key}. Запусти take.py init --update")
+    for key, row in actors.items():
+        need(row.get("cast"), f"stage.json: укажи actors.{key}.cast, актёра из cast.json")
+    bones = {k: actor_bones((bank or {}).get(v["cast"], {})) for k, v in actors.items()}
+    for name, rows in tracks.items():
+        row = channel(name)
+        if row and row[2] == "bone":
+            bone = name.partition(".bone.")[2].removesuffix(".pos")
+            need(bone in bones[row[1]], f"{name}: у актёра {row[1]} нет кости {bone}, всего костей {len(bones[row[1]])}")
+        if row and row[2] == "hand":
+            side, listed = name[-1], actors[row[1]].get("hands", [])
+            need("Index2."+side in bones[row[1]], f"{name}: риг актёра без фаланг, именованных поз нет. Ставь кости пальцев каналами bone")
+            need(listed and listed[0] == "clip" and all(k in shapes for k in listed[1:]),
+                 f"actors.{row[1]}.hands: первым идёт clip, дальше {', '.join(shapes)}")
+            need(all(v is None or 0 <= v[0] <= len(listed)-1 for v in rows), f"{name}: номер позы вне 0..{len(listed)-1}")
+    for key, row in props.items():
+        parents = row.get("parents", ["world"])
+        need(parents and parents[0] == "world", f"{key}.parents: первым должен быть world")
+        for on in parents[1:]:
+            who, _, bone = on.partition(".")
+            need(who in actors and bone in bones[who], f"{key}.parents: ожидается АКТЁР.КОСТЬ, получено {on}")
+        need(number(row.get("settle", 0)) and row.get("settle", 0) >= 0, f"{key}.settle: нужно число от 0")
+        for v in tracks.get(key+".parent", []):
+            need(v is None or (v[0] == int(v[0]) and 0 <= v[0] < len(parents)),
+                 f"{key}.parent: значение {v} вне списка parents. Используй mode hold")
+    for key in stage.get("points", {}):
+        need(key.endswith("_xy"), f"points.{key}: опоры бывают только у каналов _xy")
+    for key, row in texts.items():
+        need(row.get("anchor", "center") in ("left", "center", "right", "top_left"), f"text.{key}: неизвестный anchor")
+    return found
+
+
+def resets(doc, stage):
+    """A prop moved earlier returns to its place in the set when a later shot does not stage it."""
+    out, starts = [], [i for i, s in enumerate(doc["shot"]) if not i or s != doc["shot"][i-1]]
+    for key in stage["props"]:
+        rows = [doc["tracks"].get(f"{key}.{k}", [None]*len(doc["pts"])) for k in ("pos", "parent")]
+        for i in starts:
+            if any(v is not None for row in rows for v in row[:i]) and all(row[i] is None for row in rows):
+                out.append(f"{key}: план с кадра {i} не ставит предмет, он вернётся на исходное место площадки")
+    return out
+
+
+def point_names(doc, stage):
+    return [n for n in names(doc)["anchors"]
+            if n not in stage.get("points", {}) and ".reach." not in n]
+
+
+def draft(doc, project, old, scenery):
+    """Add entries for new channel names. Values already edited by hand stay intact."""
+    found = names(doc)
+    bank = cast.read(project/"cast.json") if (project/"cast.json").is_file() else {}
+    take = cast.read(project/"take.json") if (project/"take.json").is_file() else {}
+    stage = dict(version=1, set=take.get("set", ""), look=take.get("look", {}), actors={}, props={}, points={},
+                 text={}, focus=dict(aperture=2.4, clear_m=.285), hook="")
+    stage.update(old or {})
+    if scenery is not None:
+        need(not scenery or (project/(scenery+".gd")).is_file(), f"Нет площадки {scenery}.gd в проекте")
+        stage["set"] = scenery
+    for who in found["actor"]:
+        role = next((a for a in take.get("actors", []) if a["id"] == who), {})
+        row = role.get("cast") or (who if who in bank else next(iter(bank)) if len(bank) == 1 else "")
+        stage["actors"].setdefault(who, dict(cast=row, scale=role.get("scale", 1), clip="Stand",
+                                             reach={s: dict(tip=[0, 0, 0]) for s in "LR"}))
+        if f"{who}.hand.L" in doc["tracks"] or f"{who}.hand.R" in doc["tracks"]:
+            stage["actors"][who].setdefault("hands", ["clip", "relaxed", "grip", "pinch", "point", "fist"])
+    hands = [f"{who}.Hand.{s}" for who in stage["actors"] for s in "LR"]
+    for key in found["prop"]:
+        stage["props"].setdefault(key, dict(node=key, parents=["world", *hands], settle=.12))
+    for key in found["text"]:
+        stage["text"].setdefault(key, dict(text=key, font="", size=.03, color="#ffffff", at=[.5, .5]))
+    return stage
+
+
+def init(project, blocking, scenery=None, font=None, update=False):
+    doc = shotmap.read(blocking)
+    names(doc)
+    need(not project.is_relative_to(cast.HOME), "Проект должен лежать вне навыка")
+    made = not project.exists()
+    if made:
+        gd.init_project(project, argparse.Namespace(set="empty", ref=None), {})
+    need((project/"project.godot").is_file(), f"Это не проект Godot: {project}")
+    dest = project/FOLDER
+    need(dest.is_dir() if update else not dest.exists(),
+         f"Сначала init без --update: нет {dest}" if update else f"Уже есть {dest}. Для новой карты добавь --update")
+    stage = draft(doc, project, shotmap.read(dest/"stage.json") if update else None, scenery)
+    if font:
+        need(font.suffix.lower() in (".ttf", ".otf", ".woff", ".woff2", ".fnt") and font.is_file(), f"Не шрифт: {font}")
+    dest.mkdir(exist_ok=update)
+    for name in FILES:
+        shutil.copyfile(SOURCE/name, dest/name)
+    if font:
+        if not (dest/font.name).exists() or not (dest/font.name).samefile(font):
+            shutil.copyfile(font, dest/font.name)
+        for row in stage["text"].values():
+            row["font"] = row.get("font") or font.name
+    if rig_levels:
+        shapes = {k: rig_levels.hand_shape(k, ".R") | rig_levels.hand_shape(k, ".L")
+                  for k in rig_levels.hand_book() if k != "note"}
+        (dest/"hands.json").write_text(json.dumps(shapes)+"\n", "utf-8")
+    for name, value in (("blocking.json", doc), ("stage.json", stage)):
+        (dest/name).write_text(json.dumps(value, ensure_ascii=False, indent=1 if value is stage else None,
+                                          allow_nan=False)+"\n", "utf-8")
+    todo = [f"укажи actors.{k}.cast" for k, v in stage["actors"].items() if not v.get("cast")]
+    todo += [f"укажи points.{k}: {{on, at}}" for k in point_names(doc, stage)]
+    todo += [f"впиши текст text.{k}.text" for k, v in stage["text"].items() if v.get("text") == k]
+    return dict(project=str(project), created=made, stage=str(dest/"stage.json"), frames=len(doc["pts"]),
+                unused=names(doc)["unused"], todo=todo)
+
+
+def load(project):
+    folder = project/FOLDER
+    need((folder/"stage.json").is_file(), f"Нет {folder}. Сначала take.py init")
+    doc, stage = shotmap.read(folder/"blocking.json"), shotmap.read(folder/"stage.json")
+    bank = cast.read(project/"cast.json") if stage.get("actors") else {}
+    for row in stage.get("actors", {}).values():
+        need(row.get("cast") in bank, f"Нет актёра {row.get('cast')!r} в cast.json")
+    shapes = shotmap.read(folder/"hands.json") if (folder/"hands.json").is_file() else {}
+    found = inspect(doc, stage, bank, shapes)
+    need(not stage.get("set") or (project/(stage["set"]+".gd")).is_file(), f"Нет площадки {stage['set']}.gd")
+    need(not stage["props"] or stage.get("set"), "Для предметов укажи set в stage.json")
+    for key, row in stage["text"].items():
+        need(not row.get("font") or (folder/row["font"]).is_file(), f"text.{key}: нет шрифта {folder/row['font']}")
+    actors = list(stage["actors"].values())
+    if actors:
+        cast.verify(project, gd.references_for(bank, actors), actors)
+    return doc, stage, found
+
+
+def launch(project, tmp, job, frames=0, size=0):
+    """Run one job. A render fails only when frames stop arriving, so length is not limited."""
+    binary = gd.find_binary()
+    (tmp/".gdignore").touch()
+    path = tmp/"job.json"
+    path.write_text(json.dumps(job), "utf-8")
+    cmd = [binary, "--path", project, "--log-file", tmp/"godot.log", "--audio-driver", "Dummy", f"res://{FOLDER}/take_player.tscn"]
+    if job["mode"] == "check":
+        cmd += ["--headless"]
+    else:
+        need(os.name == "nt" or sys.platform == "darwin" or os.getenv("DISPLAY"),
+             "Съёмке нужен экран: xvfb-run -a python3 -B scripts/take.py render ...")
+        cmd += ["--rendering-method", "gl_compatibility", "--disable-vsync", "--resolution", "64x64",
+                "--position", "-8192,-8192", "--rendering-driver",
+                os.getenv("GDPSX_DRIVER", "opengl3_angle" if gd.WIN else "opengl3")]
+    cmd += ["--", "--take-job", path.as_posix()]
+    with (tmp/"console.log").open("wb") as stream, \
+            gd._spawn([str(v) for v in cmd], cwd=project, env=gd.profile_env(tmp), stdout=stream,
+                      stderr=subprocess.STDOUT) as proc:
+        done, moved, shown = 0, time.monotonic(), time.monotonic()
+        try:
+            while proc.poll() is None:
+                time.sleep(.1)
+                clock = time.monotonic()
+                # A script error leaves the scene running without a job. Do not wait for the limit.
+                if re.search(rb"(?m)^SCRIPT ERROR:", (tmp/"console.log").read_bytes()):
+                    time.sleep(.5)
+                    proc.kill()
+                    break
+                raw = Path(job["rgb"]) if frames else None
+                ready = raw.stat().st_size//size if raw and raw.exists() else 0
+                if ready > done:
+                    done, moved = ready, clock
+                if frames and done and clock-shown > 15:
+                    shown = clock
+                    print(f"{done}/{frames}", file=sys.stderr, flush=True)
+                need(clock-moved < STALL + (0 if frames else .2*job["count"]), f"Godot не отвечает, готово кадров: {done}")
+        except BaseException:
+            proc.kill()
+            raise
+    log = (tmp/"console.log").read_text("utf-8", errors="replace")
+    log = re.sub(r"\x1b\[[0-9;]*m", "", log).replace("ERROR: Failed to read the root certificate store.", "")
+    if own := re.search(r"TAKE_ERROR (.*)", log):
+        raise ValueError(own[1])
+    need(not proc.returncode and "TAKE_OK" in log and not re.search(r"(?m)^(SCRIPT ERROR|SHADER ERROR|ERROR):", log),
+         f"Ошибка Godot, код {proc.returncode}: {log[-2600:]}")
+    return shotmap.read(Path(job["report"]))
+
+
+def check(project, px=5., reach_mm=5., settle_mm=20., out=None):
+    doc, stage, found = load(project)
+    if out:
+        gd.empty_dir(out)
+    with tempfile.TemporaryDirectory(dir=project, prefix=".take-") as folder:
+        tmp = Path(folder)
+        data = launch(project, tmp, dict(mode="check", report=(tmp/"report.json").as_posix(), count=len(doc["pts"])))
+    # Only anchors with a point on the model can be measured. The rest are reported by name.
+    loose = [n for n in found["anchors"] if n not in data["points"]]
+    target = dict(doc, tracks={k: v for k, v in doc["tracks"].items() if k not in loose})
+    anchors = shotmap.compare(target, data["projected"], px)
+    reach = {k: dict(mm=round(v[0]*1000, 3), frame=int(v[1])) for k, v in data["misses"].items()}
+    problems = [f"{k}: рука не достаёт {v['mm']} мм, кадр {v['frame']}" for k, v in reach.items() if v["mm"] > reach_mm]
+    for key, runs in data["runs"].items():
+        for run in runs:
+            if run["settle_m"]*1000 > settle_mm:
+                problems.append(f"{key}: отпущен в {run['settle_m']*1000:.0f} мм от места, заданного на кадре {int(run['from'])}")
+    if anchors["outside"]:
+        problems.append(f"Опоры вне {px:g} px: {len(anchors['outside'])}")
+    if anchors["missing"]:
+        problems.append(f"Опоры без проекции: {len(anchors['missing'])}")
+    if data["order_drift"] > 1e-5:
+        problems.append(f"Кадр зависит от порядка: {data['order_drift']}")
+    report = dict(ok=not problems, problems=problems, frames=len(doc["pts"]), anchors_checked=anchors["checked"],
+                  worst=anchors["worst"], reach=reach, runs=data["runs"], order_drift=data["order_drift"],
+                  unmeasured=loose, unused=found["unused"], notes=resets(doc, stage), visual_review="pending")
+    if out:
+        out.mkdir()
+        for name, value in (("check.json", report), ("anchors.json", anchors),
+                            ("projected.json", data["projected"]), ("trace.json", data["trace"])):
+            shotmap.write(out/name, value)
+        report["out"] = str(out)
+    return report
+
+
+def frame_list(items, count):
+    """12 40-52 means frame 12 and every frame from 40 to 52."""
+    if not items:
+        return list(range(count))
+    out = []
+    for item in items:
+        row = re.fullmatch(r"(\d+)(?:-(\d+))?", item)
+        need(row, f"Кадры: число или диапазон 40-52, получено {item}")
+        a, b = int(row[1]), int(row[2] or row[1])
+        need(a <= b < count, f"Кадры {item} вне ролика 0..{count-1}")
+        out += range(a, b+1)
+    need(out == sorted(set(out)), "Кадры перечисляют по возрастанию без повторов")
+    return out
+
+
+def render(project, dest, frames=None, width=None, png=None):
+    doc, _, _ = load(project)
+    chosen = frame_list(frames, len(doc["pts"]))
+    w, h = doc["size"]
+    if width:
+        need(width >= 16 and width % 2 == 0, "Ширина: чётное число от 16")
+        w, h = width, 2*round(h*width/w/2)
+    note = dest.with_name(dest.name+".json")
+    for path in (dest, note, *([png] if png else [])):
+        gd.empty_dir(path)
+    size = w*h*3
+    need(shutil.disk_usage(dest.parent).free > size*len(chosen)+32*1024**2, "Мало места для кадров RGB")
+    start = time.monotonic()
+    with tempfile.TemporaryDirectory(dir=project, prefix=".take-") as folder, \
+            tempfile.TemporaryDirectory(dir=dest.parent, prefix=".take-") as near:
+        tmp, raw = Path(folder), Path(near)/"frames.rgb"
+        job = dict(mode="render", rgb=raw.resolve().as_posix(), report=(tmp/"report.json").as_posix(), frames=chosen, size=[w, h])
+        data = launch(project, tmp, job, len(chosen), size)
+        need(raw.stat().st_size == size*len(chosen), "Неполный файл RGB")
+        if png:
+            from PIL import Image
+            png.mkdir()
+            with raw.open("rb") as stream:
+                for i in chosen:
+                    Image.frombytes("RGB", (w, h), stream.read(size)).save(png/f"{i:05d}.png")
+        raw.rename(dest)
+    full = len(chosen) == len(doc["pts"]) and [w, h] == doc["size"]
+    report = dict(frames=chosen, size=[w, h], pts=[doc["pts"][i] for i in chosen], source_sha256=doc["source_sha256"],
+                  ready_for_encode=full, draws=data["draws"], engine=data["engine"], gpu=data["gpu"])
+    shotmap.write(note, report)
+    return dict(out=str(dest), frames=len(chosen), size=[w, h], ready_for_encode=full, draws=data["draws"],
+                seconds=round(time.monotonic()-start, 1), **({"png": str(png)} if png else {}))
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    sub = parser.add_subparsers(dest="cmd", required=True)
+    a = sub.add_parser("init", help="положить плеер и карту в проект, составить stage.json")
+    a.add_argument("project", type=Path)
+    a.add_argument("blocking", type=Path)
+    a.add_argument("--set", dest="scenery", help="площадка NAME.gd из проекта, пустая строка: без площадки")
+    a.add_argument("--font", type=Path, help="шрифт надписей, копируется в проект")
+    a.add_argument("--update", action="store_true", help="заменить карту и плеер, сохранить правки stage.json")
+    a = sub.add_parser("check", help="все кадры без рендера: опоры, руки, хват")
+    a.add_argument("project", type=Path)
+    a.add_argument("--px", type=float, default=5.)
+    a.add_argument("--reach-mm", type=float, default=5.)
+    a.add_argument("--settle-mm", type=float, default=20.)
+    a.add_argument("--out", type=Path, help="новая папка для отчётов")
+    a = sub.add_parser("render", help="точные кадры RGB8 для reel_export.py encode")
+    a.add_argument("project", type=Path)
+    a.add_argument("out", type=Path)
+    a.add_argument("--frames", nargs="+", help="например 0 12 40-52")
+    a.add_argument("--width", type=int)
+    a.add_argument("--png", type=Path, help="новая папка с теми же кадрами в PNG")
+    args = parser.parse_args()
+    project = args.project.resolve()
+    if args.cmd == "init":
+        return init(project, args.blocking.resolve(), args.scenery, args.font, args.update), 0
+    if args.cmd == "check":
+        report = check(project, args.px, args.reach_mm, args.settle_mm, args.out and args.out.resolve())
+        return report, 0 if report["ok"] else 2
+    return render(project, args.out.resolve(), args.frames, args.width, args.png and args.png.resolve()), 0
+
+
+if __name__ == "__main__":
+    try:
+        result, code = main()
+        print(json.dumps(result, ensure_ascii=False, allow_nan=False))
+        sys.exit(code)
+    except (ValueError, KeyError, TypeError, AttributeError, IndexError, OSError, OverflowError, subprocess.SubprocessError) as exc:
+        sys.exit(f"take: {exc}")

@@ -39,7 +39,7 @@ func start() -> void:
 	if source.open(base+"/base.gdseed") != OK:
 		return fail("Cannot read "+base)
 	info = JSON.parse_string(source.read_file("info").get_string_from_utf8())
-	if info.version != 1 or info.names.size() != 32 or info.clips.size() != 5:
+	if info.version != 1 or info.names.size() < 32 or info.names.size() != info.parents.size() or info.clips.size() != 5:
 		return fail("Expected a native RIG-32 design")
 	destination = ("res://variants/"+args[1]) if args.size()==2 else ("res://cast/"+args[0])
 	var absolute := ProjectSettings.globalize_path(destination)
@@ -57,6 +57,11 @@ func start() -> void:
 		skel.add_bone(info.names[i])
 		skel.set_bone_parent(i,int(info.parents[i]))
 		skel.set_bone_rest(i,Transform3D(Basis.IDENTITY,rest[i]))
+	if info.names.size() > 32:
+		skel.set_meta("rig_bones",info.names.size())
+		skel.set_meta("rig_level",info.rig_level)
+		skel.set_meta("rig_groups",info.rig_groups)
+		skel.set_meta("rig_drive",info.rig_drive)
 	skel.reset_bone_poses()
 	for i in info.names.size():
 		skin.add_named_bind(info.names[i],skel.get_bone_global_rest(i).affine_inverse())

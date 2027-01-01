@@ -14,7 +14,7 @@ from timeline import need, validate
 MANIFEST = "gd-psx-transfer.json"
 FORMAT = "gd-psx-project/1"
 REQUIRED = {"project.godot", "cast.json", "take.json", "stage.tscn", "film.gd"}
-SKIP = {".godot", ".git", ".venv", "__pycache__", ".idea", ".vscode", ".ssh", ".aws", ".codex"}
+SKIP = {".godot", ".git", ".venv", "__pycache__", ".idea", ".vscode", ".ssh", ".aws", ".codex", ".claude"}
 PRIVATE = {"auth.json", "credentials.json", "id_rsa", "id_ed25519", ".npmrc"}
 
 

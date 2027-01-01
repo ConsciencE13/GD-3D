@@ -236,6 +236,7 @@ def build_fitted(image,spec,rest,skin):
         def factor(x):
             return np.interp(x,[.145,.25,.39,.50,.59,.71],[1,ar*upper,ar*upper,ar*lower,ar*lower,ar**.5])
         mesh.loft([(x,y*factor(x),z*factor(x),dy,0,1.) for x,y,z,dy in tube],16,limb,'skin',armweights)
+        mesh.parts[-1]['tag'] = ('arm',suffix)
         def palm(r,u,v):
             x,y,z,dy,t,c=r
             return limb((x,y*.81,z*.89,dy,t,max(.95,c)),u,v)

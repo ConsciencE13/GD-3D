@@ -1,0 +1,419 @@
+{
+ "format": "gd-3d-rig/1",
+ "about": "Надмножество RIG-32. Первые 32 имени, их порядок и родители неизменны, новые кости идут следом. Числа заданы для правой стороны (.R) в T-позе: мм при росте основы 176.9 см, X к пальцам отрицательный, Y вверх, Z вперёд. Для .L смещение зеркалится по X, ось вращения меняет знаки Y и Z.",
+ "default_new": "full",
+ "default_existing": "core",
+ "order": [
+  "core",
+  "hands",
+  "full"
+ ],
+ "levels": {
+  "core": {
+   "groups": [],
+   "note": "Ровно RIG-32"
+  },
+  "hands": {
+   "groups": [
+    "fingers"
+   ],
+   "note": "Три звена на палец. У большого старая кость Thumb становится пястью"
+  },
+  "full": {
+   "groups": [
+    "fingers",
+    "twist",
+    "jaw",
+    "face",
+    "hair_side",
+    "hair_back",
+    "hair_front"
+   ],
+   "optional": [
+    "hair_side",
+    "hair_back",
+    "hair_front"
+   ],
+   "note": "Кисти, скручивание, лицо. Цепочки прядей добавляются, если пряди отдельные и длиннее плеч"
+  }
+ },
+ "rules": "Угол поворота source вокруг axis (разложение swing-twist локального поворота) умножается на gain при плюсе и на back при минусе, затем ограничивается min..max градусами. Плюс у пальцев означает сгиб к ладони.",
+ "groups": {
+  "fingers": {
+   "sides": true,
+   "moves": {
+    "Thumb": [-17.0, -5.0, 16.0],
+    "Index": [-84.0, 2.5, 25.0],
+    "Middle": [-87.0, 4.0, 6.3],
+    "Ring": [-82.0, 2.6, -12.0],
+    "Little": [-73.5, -0.6, -27.5]
+   },
+   "bones": [
+    {
+     "bone": "Thumb2",
+     "parent": "Thumb",
+     "at": [-31.12, -12.61, 25.23],
+     "rule": {
+      "source": "Thumb",
+      "axis": [0.659, -0.497, 0.565],
+      "gain": 0.55,
+      "back": 0.15,
+      "min": -10,
+      "max": 80
+     }
+    },
+    {
+     "bone": "Thumb3",
+     "parent": "Thumb2",
+     "at": [-25.82, -7.56, 16.38],
+     "rule": {
+      "source": "Thumb",
+      "axis": [0.659, -0.497, 0.565],
+      "gain": 0.7,
+      "back": 0.1,
+      "min": -8,
+      "max": 75
+     }
+    },
+    {
+     "bone": "Index2",
+     "parent": "Index",
+     "at": [-39.92, 0.0, 2.44],
+     "rule": {
+      "source": "Index",
+      "axis": [0.061, 0.0, 0.998],
+      "gain": 1.22,
+      "back": 0.15,
+      "min": -10,
+      "max": 112
+     }
+    },
+    {
+     "bone": "Index3",
+     "parent": "Index2",
+     "at": [-23.96, 0.0, 1.46],
+     "rule": {
+      "source": "Index",
+      "axis": [0.061, 0.0, 0.998],
+      "gain": 0.78,
+      "back": 0.1,
+      "min": -8,
+      "max": 72
+     }
+    },
+    {
+     "bone": "Middle2",
+     "parent": "Middle",
+     "at": [-44.0, 0.0, 0.23],
+     "rule": {
+      "source": "Middle",
+      "axis": [0.005, 0.0, 1.0],
+      "gain": 1.22,
+      "back": 0.15,
+      "min": -10,
+      "max": 112
+     }
+    },
+    {
+     "bone": "Middle3",
+     "parent": "Middle2",
+     "at": [-27.0, 0.0, 0.14],
+     "rule": {
+      "source": "Middle",
+      "axis": [0.005, 0.0, 1.0],
+      "gain": 0.78,
+      "back": 0.1,
+      "min": -8,
+      "max": 72
+     }
+    },
+    {
+     "bone": "Ring2",
+     "parent": "Ring",
+     "at": [-40.92, 0.0, -2.57],
+     "rule": {
+      "source": "Ring",
+      "axis": [-0.063, 0.0, 0.998],
+      "gain": 1.22,
+      "back": 0.15,
+      "min": -10,
+      "max": 112
+     }
+    },
+    {
+     "bone": "Ring3",
+     "parent": "Ring2",
+     "at": [-25.45, 0.0, -1.6],
+     "rule": {
+      "source": "Ring",
+      "axis": [-0.063, 0.0, 0.998],
+      "gain": 0.78,
+      "back": 0.1,
+      "min": -8,
+      "max": 72
+     }
+    },
+    {
+     "bone": "Little2",
+     "parent": "Little",
+     "at": [-31.56, 0.0, -5.28],
+     "rule": {
+      "source": "Little",
+      "axis": [-0.165, 0.0, 0.986],
+      "gain": 1.22,
+      "back": 0.15,
+      "min": -10,
+      "max": 112
+     }
+    },
+    {
+     "bone": "Little3",
+     "parent": "Little2",
+     "at": [-19.23, 0.0, -3.22],
+     "rule": {
+      "source": "Little",
+      "axis": [-0.165, 0.0, 0.986],
+      "gain": 0.78,
+      "back": 0.1,
+      "min": -8,
+      "max": 72
+     }
+    }
+   ],
+   "hand_scale": [0.96, 1.06]
+  },
+  "twist": {
+   "sides": true,
+   "bones": [
+    {
+     "bone": "ArmTwist",
+     "parent": "Arm",
+     "at": [-20, 0, 0],
+     "rule": {
+      "source": "Arm",
+      "axis": [1, 0, 0],
+      "gain": -0.6,
+      "back": -0.6,
+      "min": -130,
+      "max": 130
+     }
+    },
+    {
+     "bone": "ForearmTwist",
+     "parent": "Forearm",
+     "at": [-76, 0, 0],
+     "rule": {
+      "source": "Hand",
+      "axis": [1, 0, 0],
+      "gain": 0.35,
+      "back": 0.35,
+      "min": -130,
+      "max": 130
+     }
+    },
+    {
+     "bone": "ForearmTwist2",
+     "parent": "Forearm",
+     "at": [-152, 0, 0],
+     "rule": {
+      "source": "Hand",
+      "axis": [1, 0, 0],
+      "gain": 0.7,
+      "back": 0.7,
+      "min": -130,
+      "max": 130
+     }
+    },
+    {
+     "bone": "LegTwist",
+     "parent": "Leg",
+     "at": [0, -20, 0],
+     "rule": {
+      "source": "Leg",
+      "axis": [0, 1, 0],
+      "gain": -0.6,
+      "back": -0.6,
+      "min": -130,
+      "max": 130
+     }
+    }
+   ],
+   "splits": [
+    {
+     "bone": "Arm",
+     "to": "Forearm",
+     "stops": [
+      ["ArmTwist", 0.05],
+      ["Arm", 0.75]
+     ]
+    },
+    {
+     "bone": "Forearm",
+     "to": "Hand",
+     "stops": [
+      ["Forearm", 0.06],
+      ["ForearmTwist", 0.4],
+      ["ForearmTwist2", 0.76]
+     ]
+    },
+    {
+     "bone": "Leg",
+     "to": "Shin",
+     "stops": [
+      ["LegTwist", 0.03],
+      ["Leg", 0.7]
+     ]
+    }
+   ]
+  },
+  "jaw": {
+   "measured": true,
+   "bones": [
+    {
+     "bone": "Jaw",
+     "parent": "Head",
+     "at": [0, 20, -2]
+    },
+    {
+     "bone": "LipUp",
+     "parent": "Head",
+     "at": [0, -10, 6]
+    },
+    {
+     "bone": "LipLow",
+     "parent": "Jaw",
+     "at": [0, -30, 8]
+    }
+   ]
+  },
+  "face": {
+   "measured": true,
+   "sides": true,
+   "note": "Точки ставит rig_face.py по портрету, здесь ориентир. Сдвиг кожи даёт поворот: опора лежит внутри головы. Глаз закрыт при LidUp +40 и LidLow -12 по X, рот открыт при Jaw +18.",
+   "bones": [
+    {
+     "bone": "Eye",
+     "parent": "Head",
+     "at": [-32, 46, 80]
+    },
+    {
+     "bone": "LidUp",
+     "parent": "Head",
+     "at": [-32, 46, 80],
+     "rule": {
+      "source": "Eye",
+      "axis": [1, 0, 0],
+      "gain": 0.45,
+      "back": 0.45,
+      "min": -12,
+      "max": 14
+     }
+    },
+    {
+     "bone": "LidLow",
+     "parent": "Head",
+     "at": [-32, 46, 80],
+     "rule": {
+      "source": "Eye",
+      "axis": [1, 0, 0],
+      "gain": 0.2,
+      "back": 0.2,
+      "min": -6,
+      "max": 6
+     }
+    },
+    {
+     "bone": "BrowIn",
+     "parent": "Head",
+     "at": [-9, 66, -4]
+    },
+    {
+     "bone": "BrowOut",
+     "parent": "Head",
+     "at": [-22, 67, -4]
+    },
+    {
+     "bone": "Cheek",
+     "parent": "Head",
+     "at": [-17, 16, -4],
+     "rule": {
+      "source": "LipCorner",
+      "axis": [1, 0, 0],
+      "gain": 0.4,
+      "back": 0.4,
+      "min": -5,
+      "max": 3
+     }
+    },
+    {
+     "bone": "LipCorner",
+     "parent": "Head",
+     "at": [-14, -8, -4]
+    }
+   ]
+  },
+  "hair_side": {
+   "measured": true,
+   "sides": true,
+   "note": "Отдельные пряди ниже плеч. Без поворота ведут себя как Chest. Точки ставит сборка по длине прядей.",
+   "bones": [
+    {
+     "bone": "HairSide1",
+     "parent": "Chest",
+     "at": [-130, 180, -90]
+    },
+    {
+     "bone": "HairSide2",
+     "parent": "HairSide1",
+     "at": [0, -130, 0]
+    },
+    {
+     "bone": "HairSide3",
+     "parent": "HairSide2",
+     "at": [0, -130, 0]
+    }
+   ]
+  },
+  "hair_back": {
+   "measured": true,
+   "bones": [
+    {
+     "bone": "HairBack1",
+     "parent": "Chest",
+     "at": [0, 180, -110]
+    },
+    {
+     "bone": "HairBack2",
+     "parent": "HairBack1",
+     "at": [0, -130, 0]
+    },
+    {
+     "bone": "HairBack3",
+     "parent": "HairBack2",
+     "at": [0, -130, 0]
+    }
+   ]
+  },
+  "hair_front": {
+   "measured": true,
+   "sides": true,
+   "bones": [
+    {
+     "bone": "HairFront1",
+     "parent": "Chest",
+     "at": [-90, 180, 70]
+    },
+    {
+     "bone": "HairFront2",
+     "parent": "HairFront1",
+     "at": [0, -130, 0]
+    },
+    {
+     "bone": "HairFront3",
+     "parent": "HairFront2",
+     "at": [0, -130, 0]
+    }
+   ]
+  }
+ }
+}
