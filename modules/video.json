@@ -40,7 +40,8 @@
     "tests/test_pose_fit.py",
     "scripts/action.py",
     "tests/test_action.py",
-    "recipes/surf_marks.json"
+    "recipes/surf_marks.json",
+    "tests/test_chain.py"
   ],
   "match": [
     "разбери.*(видео|ролик|mp4)",

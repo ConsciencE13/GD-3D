@@ -16,7 +16,9 @@
     "assets/empty/*",
     "examples/fir_bay/*",
     "assets/surf/*",
-    "references/surf.md"
+    "references/surf.md",
+    "assets/platform/*",
+    "scripts/scenery.py"
   ],
   "match": [
     "окружен",
