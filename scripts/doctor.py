@@ -7,6 +7,21 @@ import sys
 
 from route import ROOT, missing, names, omitted, resolve
 
+# Нужны только трекингу (track.py). Без них всё остальное работает, поэтому это не отказ.
+OPTIONAL = {"cv2": "pip install opencv-python-headless", "mediapipe": "pip install mediapipe"}
+
+
+def optional():
+    found = {}
+    for package, how in OPTIONAL.items():
+        try:
+            importlib.import_module(package)
+            found[package] = "есть"
+        except Exception as exc:  # Сломанная установка падает не только ImportError.
+            state = "не установлен" if isinstance(exc, ModuleNotFoundError) else f"не загружается ({exc})"
+            found[package] = f"{state}; нужен для track.py: {how}"
+    return found
+
 
 def diagnose(requested, offline=False):
     if sys.version_info < (3, 11):
@@ -23,6 +38,8 @@ def diagnose(requested, offline=False):
     for package, users in imports.items():
         if users.intersection(rows):
             importlib.import_module(package)
+    if "video" in rows:
+        report["optional"] = optional()
     if "rig" in rows:
         from pair_rig import rest_pose
         report["joints"] = len(rest_pose())
@@ -85,6 +102,8 @@ def main():
 
 
 if __name__ == "__main__":
+    for stream in (sys.stdout, sys.stderr):
+        stream.reconfigure(encoding="utf-8", errors="backslashreplace")
     try:
         print(json.dumps(main(), indent=2))
     except (ValueError, KeyError, TypeError, OSError, ImportError, subprocess.SubprocessError) as exc:

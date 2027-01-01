@@ -35,6 +35,25 @@ class Memory(unittest.TestCase):
         with patch("checkpoint.resolve",side_effect=ValueError("missing")):
             self.assertEqual(checkpoint.load(p)["versions_changed"]["godot"],"unavailable")
 
+    def test_resume_sees_changes_of_the_video_take(self):
+        p=self.project
+        checkpoint.save(p,revision=0,**self.fields)
+        (p/"reference").mkdir()
+        for name,text in [("reference/stage.json",'{"set":"surf"}'),("reference/blocking.json","{}"),
+                          ("blocking.json","{}"),("surf.gd","extends Node"),("surf_keys.json","{}")]:
+            (p/name).write_text(text,"utf8")
+        # Дубль собран после сохранения: это тоже изменение, о котором надо сказать.
+        self.assertEqual(checkpoint.load(p)["new"],
+                         ["blocking.json","reference/blocking.json","reference/stage.json","surf.gd","surf_keys.json"])
+        checkpoint.save(p,revision=1,**self.fields)
+        self.assertEqual((checkpoint.load(p)["changed"],checkpoint.load(p)["new"]),([],[]))
+        (p/"reference/stage.json").write_text('{"set":"surf","hook":"x"}',"utf8")
+        (p/"surf_keys.json").unlink()
+        self.assertEqual(checkpoint.load(p)["changed"],["reference/stage.json","surf_keys.json"])
+        # Исчезнувший файл дубля не запирает следующее сохранение.
+        checkpoint.save(p,revision=2,**self.fields)
+        self.assertEqual(checkpoint.load(p)["changed"],[])
+
     def test_invalid_input_does_not_publish(self):
         for item in ("../source","missing.gd",".3dpsx/00000001.json"):
             with self.assertRaises(ValueError):

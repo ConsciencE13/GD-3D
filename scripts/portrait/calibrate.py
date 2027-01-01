@@ -1,7 +1,7 @@
 """Map an arbitrary pair of front and profile panels to a first landmark recipe.
 Coordinates use image pixels, independent of sheet layout. Review the recipe
 visually for perspective, occluded edges, unusual garment cuts and expression."""
-import argparse,json
+import argparse,json,sys
 from pathlib import Path
 import numpy as np
 from PIL import Image
@@ -95,4 +95,7 @@ def cli():
     args=p.parse_args()
     recipe=create(args)
     with args.out.open('x',encoding='utf8') as f: json.dump(recipe,f,indent=2)
-if __name__=='__main__': cli()
+if __name__=='__main__':
+    for stream in (sys.stdout, sys.stderr):
+        stream.reconfigure(encoding="utf-8", errors="backslashreplace")
+    cli()

@@ -33,14 +33,16 @@
           "properties": {
             "url": {
               "type": "string",
-              "pattern": "^https://www\\.instagram\\.com/[A-Za-z0-9_/-]+/$"
+              "pattern": "^https://(www\\.instagram\\.com/[A-Za-z0-9_/-]+/|(www|vm|vt)\\.tiktok\\.com/[@A-Za-z0-9_./-]+|www\\.youtube\\.com/(shorts/|watch\\?v=)[A-Za-z0-9_-]{11})$"
             },
             "kind": {
               "enum": [
                 "reel",
                 "p",
                 "tv",
-                "share"
+                "share",
+                "video",
+                "short"
               ]
             },
             "code": {

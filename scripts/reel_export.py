@@ -55,6 +55,8 @@ def aligned(path, origin, samples):
 
 
 def sound(meta, source, dest, pad):
+    if os.path.lexists(dest):
+        raise ValueError(f"Нужен свободный путь WAV, такой файл уже есть: {dest}")
     if reel.digest(source) != meta["sha256"]:
         raise ValueError("Wrong source for timing.json")
     _, end = clock(meta)
@@ -67,6 +69,7 @@ def sound(meta, source, dest, pad):
                 silence="none" if not any(edges) else "tolerance" if short else "pad")
     if not pad and not short:
         raise ValueError(f"Uncovered audio edges {info}. Inspect before using --pad")
+    dest.parent.mkdir(parents=True,exist_ok=True)
     with dest.open("xb") as fh, wave.open(fh,"wb") as track:
         track.setparams((2,2,RATE,0,"NONE","not compressed"))
         track.writeframes(pcm.tobytes())
@@ -93,13 +96,36 @@ def pair_frame(ref, rgb, i, shot, w, h):
     return av.VideoFrame.from_image(canvas)
 
 
-def encode(meta, raw, dest, wav=None, pair=None):
+def draft_size(meta, raw):
+    """Размер черновика берём из записки take.py render, а не угадываем по длине файла."""
+    note = raw.with_name(raw.name+".json")
+    if not note.is_file():
+        raise ValueError(f"Для --draft нужен {note.name} рядом с кадрами. Его пишет take.py render --width")
+    shot = read(note)
+    if shot["source_sha256"] != meta["sha256"]:
+        raise ValueError("Черновик снят по другой разметке, чем эта папка ledger")
+    if shot["frames"] != list(range(meta["count"])):
+        raise ValueError("Черновику нужны все кадры: сними его без --frames")
+    width, height = shot["size"]
+    full_w, full_h = meta["size"]
+    if not (type(width) is type(height) is int and 2 <= width <= full_w and 2 <= height <= full_h
+            and not width % 2 and not height % 2):
+        raise ValueError(f"Черновик {width}x{height}: нужны чётные стороны не больше {full_w}x{full_h}")
+    if abs(width*full_h/(height*full_w)-1) > .01:      # тот же допуск, что у likeness.py
+        raise ValueError(f"Пропорции черновика {width}x{height} расходятся с референсом {full_w}x{full_h}")
+    return width, height
+
+
+def encode(meta, raw, dest, wav=None, pair=None, draft=False):
     times, end = clock(meta)
     width, height = meta["size"]
     if meta["rotation"] or min(width,height)<2 or width%2 or height%2:
         raise ValueError("Use unrotated even-sized RGB8 and its corresponding ledger")
+    if draft:
+        width, height = draft_size(meta, raw)
     if raw.stat().st_size != width*height*3*len(times):
-        raise ValueError("Wrong RGB8 length")
+        raise ValueError(f"Wrong RGB8 length: ждём {len(times)} кадров {width}x{height}"
+                         + ("" if draft else ". Черновик меньшего размера кодируется ключом --draft"))
     if dest.suffix.lower() != ".mp4" or os.path.lexists(dest):
         raise ValueError("Choose a free MP4 path")
     if pair and reel.digest(pair) != meta["sha256"]:
@@ -195,7 +221,8 @@ def encode(meta, raw, dest, wav=None, pair=None):
             path.rename(dest)
         else:
             os.link(path,dest)
-    return dict(frames=len(times),duration=str(end),size=size,samples=samples,sha256=check["sha256"])
+    return dict(frames=len(times),duration=str(end),size=size,samples=samples,sha256=check["sha256"],
+                **({"draft": True} if draft else {}))
 
 
 def main():
@@ -206,6 +233,8 @@ def main():
     film=commands.add_parser("encode")
     film.add_argument("--pair",type=Path,help="Reference for a labelled side-by-side instead of a master")
     film.add_argument("--wav",type=Path)
+    film.add_argument("--draft",action="store_true",
+                      help="Черновик меньшего размера для likeness.py; размер берётся из RGB.json. Не для сдачи")
     for cmd in (audio,film):
         cmd.add_argument("ledger",type=Path)
         cmd.add_argument("source" if cmd is audio else "rgb",type=Path)
@@ -214,10 +243,12 @@ def main():
     meta=read(args.ledger/"timing.json")
     if args.cmd=="sound":
         return sound(meta,args.source,args.dest,args.pad)
-    return encode(meta,args.rgb,args.dest,args.wav,args.pair)
+    return encode(meta,args.rgb,args.dest,args.wav,args.pair,args.draft)
 
 
 if __name__=="__main__":
+    for stream in (sys.stdout, sys.stderr):
+        stream.reconfigure(encoding="utf-8", errors="backslashreplace")
     try:
         print(json.dumps(main()))
     except (ValueError, OSError, KeyError, TypeError, ZeroDivisionError, wave.Error, av.FFmpegError) as exc:

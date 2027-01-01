@@ -108,7 +108,8 @@ def edit(project, path, support, to=None, apply=False):
 
 
 if __name__ == "__main__":
-    sys.stdout.reconfigure(encoding="utf8")
+    for stream in (sys.stdout, sys.stderr):
+        stream.reconfigure(encoding="utf-8", errors="backslashreplace")
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("project", type=Path)
     parser.add_argument("path", help="Path below the environment root, e.g. Props/Lantern")

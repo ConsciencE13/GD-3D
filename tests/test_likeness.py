@@ -17,6 +17,7 @@ from PIL import Image, ImageDraw, ImageFilter
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 import likeness as like
 import reel
+import reel_export
 
 W, H = 192, 320
 GRID = (4, 6)
@@ -184,6 +185,51 @@ class Command(unittest.TestCase):
             self.assertEqual(im.width, 4*(W + 6) - 6)
         with self.assertRaisesRegex(ValueError, "новую папку"):
             self.run_tool(like, "ref.mp4", "ledger", "new.mp4", "qa")
+
+    def test_draft_take_encodes_and_measures(self):
+        meta = json.loads((self.root/"ledger/timing.json").read_bytes())
+        raw, note = self.root/"try.rgb", self.root/"try.rgb.json"
+        size = (W//2, H//2)
+        raw.write_bytes(b"".join(Image.fromarray(a).resize(size).tobytes() for a in self.ref))
+        # Такую записку take.py render кладёт рядом с кадрами.
+        good = dict(frames=list(range(12)), size=list(size), source_sha256=meta["sha256"], ready_for_encode=False)
+        def encode(name, *extra, **row):
+            note.write_text(json.dumps(dict(good, **row)), "utf-8")
+            line = ["reel_export", "encode", str(self.root/"ledger"), str(raw), str(self.root/name), *extra]
+            with patch.object(sys, "argv", line):
+                return reel_export.main()
+        with self.assertRaisesRegex(ValueError, "--draft"):
+            encode("full.mp4")
+        for row, message in ((dict(frames=[0, 1]), "все кадры"), (dict(source_sha256="0"*64), "другой разметке"),
+                             (dict(size=[96, 96]), "Пропорции"), (dict(size=[384, 640]), "Черновик"),
+                             (dict(size=[48, 80]), "Wrong RGB8")):
+            with self.subTest(message), self.assertRaisesRegex(ValueError, message):
+                encode("bad.mp4", "--draft", **row)
+        self.assertFalse((self.root/"bad.mp4").exists())
+        done = encode("draft.mp4", "--draft")
+        self.assertEqual((done["size"], done["frames"], done["draft"]), (list(size), 12, True))
+        self.run_tool(like, "ref.mp4", "ledger", "draft.mp4", "qa")
+        report = json.loads((self.root/"qa/likeness.json").read_bytes())
+        self.assertEqual(report["take"]["size"], list(size))
+        self.assertGreater(report["score"]["structure"], 80)
+        note.unlink()
+        with self.assertRaisesRegex(ValueError, "try.rgb.json"):
+            with patch.object(sys, "argv", ["reel_export", "encode", str(self.root/"ledger"), str(raw),
+                                            str(self.root/"lost.mp4"), "--draft"]):
+                reel_export.main()
+
+    def test_excerpt_after_scan_start(self):
+        self.run_tool(reel, "scan", "ref.mp4", "part", "--start", "2", "--cuts", "4")
+        film(self.root/"take.mp4", self.ref[2:])
+        self.run_tool(like, "ref.mp4", "part", "take.mp4", "qa", "--sheets", "--top", "2")
+        report = json.loads((self.root/"qa/likeness.json").read_bytes())
+        self.assertEqual((report["count"], [s["out_exclusive"] for s in report["shots"]]), (10, [4, 10]))
+        self.assertGreater(min(report["score"].values()), 95)
+        with (self.root/"qa/frames.csv").open(encoding="utf-8-sig", newline="") as f:
+            rows = list(csv.DictReader(f))
+        self.assertEqual([(r["frame"], r["source_frame"]) for r in (rows[0], rows[-1])], [("0", "2"), ("9", "11")])
+        with self.assertRaisesRegex(ValueError, "больше 10"):      # дубль с лишними кадрами начала
+            self.run_tool(like, "ref.mp4", "part", "ref.mp4", "whole")
 
     def test_rejects_wrong_input(self):
         film(self.root/"short.mp4", self.ref[:-1])

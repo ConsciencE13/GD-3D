@@ -1,5 +1,6 @@
 """Check module ownership, build a .skill package and unpack it into a working copy."""
 import argparse
+import ast
 import hashlib
 import io
 import json
@@ -38,18 +39,53 @@ def owner(path, modules):
     return keys.pop()
 
 
+def imports():
+    """Кто кого импортирует или запускает по имени файла: {скрипт: {скрипты}}."""
+    files = {p.relative_to(ROOT).as_posix(): p for p in (ROOT/"scripts").rglob("*.py")}
+    graph = {}
+    for key, path in files.items():
+        used = set()
+        for node in ast.walk(ast.parse(path.read_text("utf-8-sig"))):   # и импорты внутри функций
+            if isinstance(node, ast.Import):
+                used.update(alias.name for alias in node.names)
+            elif isinstance(node, ast.ImportFrom):
+                base = node.module or ""
+                used.update([base, *(f"{base}.{alias.name}".strip(".") for alias in node.names)])
+            elif isinstance(node, ast.Constant) and isinstance(node.value, str) and node.value.endswith(".py"):
+                used.add(node.value.removeprefix("scripts/")[:-3])
+        hits = set()
+        for name in filter(None, used):
+            near = (f"{base}/{name.replace('.', '/')}.py" for base in (key.rsplit("/", 1)[0], "scripts"))
+            hits.update([hit] if (hit := next((n for n in near if n in files), None)) else [])
+        graph[key] = hits - {key}
+    return graph
+
+
 def affected(changed, modules):
+    """Что перепроверить: модули, которые требуют изменённые по карточке или берут их код.
+    Настоящие связи образуют кольцо, поэтому в requires их не пишут, а считают здесь."""
+    graph = imports()
+    owners = {key: owner(key, modules) for key in graph}
     impacted = set(changed)
+    hit = {key for key,name in owners.items() if name in impacted}
     while True:
-        extra = {k for k,v in modules.items() if impacted.intersection(v["requires"])}
-        if not extra - impacted:
+        users = {k for k,v in modules.items() if impacted.intersection(v["requires"])} - impacted
+        more = {key for key,used in graph.items() if used & hit or owners[key] in users} - hit
+        if not users and not more:
             return sorted(impacted)
-        impacted |= extra
+        hit |= more
+        impacted |= users | {owners[key] for key in more}
 
 
 def git(*args):
-    return subprocess.run(["git", *args], cwd=ROOT, check=True, capture_output=True,
-                          encoding="utf-8").stdout
+    try:
+        return subprocess.run(["git", *args], cwd=ROOT, check=True, capture_output=True,
+                              encoding="utf-8", errors="replace").stdout
+    except FileNotFoundError as exc:
+        raise ValueError("--since: не найдена программа git") from exc
+    except subprocess.CalledProcessError as exc:
+        raise ValueError(f"--since работает в репозитории Git, где есть такая точка отсчёта. git ответил: "
+                         f"{exc.stderr.strip().splitlines()[-1] if exc.stderr.strip() else exc.returncode}") from exc
 
 
 def verify_bumps(changed, old, modules):
@@ -157,8 +193,13 @@ def setup(dest):
         (dest/key).parent.mkdir(parents=True, exist_ok=True)
         # copyfile drops the read-only mode of an installed skill.
         shutil.copyfile(ROOT/key, dest/key)
-    if record.is_file():
+    if record.is_file() and bundled:
         shutil.copyfile(record, dest/record.name)
+    elif record.is_file():
+        # Запись рабочей копии осталась от давней сборки. Дальше идёт только то, чего в папке и правда нет.
+        left = [name for name in json.loads(record.read_text("utf-8"))["omitted"] if not (dest/name).is_file()]
+        fresh = dict(version=(dest/"VERSION").read_text("utf-8").strip(), omitted=left, files={})
+        (dest/record.name).write_text(json.dumps(fresh, indent=1)+"\n", "utf-8")
     if bundled:
         with tarfile.open(ROOT/PAYLOAD) as tar:
             tar.extractall(dest, filter="data")

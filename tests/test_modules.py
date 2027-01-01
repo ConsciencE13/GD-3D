@@ -1,3 +1,5 @@
+from concurrent.futures import ThreadPoolExecutor
+import importlib
 import json
 import os
 from pathlib import Path
@@ -13,6 +15,11 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]/'scripts'))
 import route
 import release
 import doctor
+
+# Не падают, но русский текст отказа пока уходит кодами \uXXXX. Файлы соседних потоков 0.6:
+# после их правок строку можно убрать.
+CP1252_WAITING = {"action.py", "design.py", "expression.py", "pose_fit.py", "rig_grasp.py", "route.py",
+                  "toon.py", "web_profile.py"}
 
 
 class Modules(unittest.TestCase):
@@ -51,6 +58,21 @@ class Modules(unittest.TestCase):
             doctor.diagnose(["environment"], offline=True)
             doctor.diagnose(["character","video","directing","memory"])
 
+    def test_doctor_names_optional_tracking_packages(self):
+        real = importlib.import_module
+        def check(found):
+            def load(name, *args):
+                if name not in ("cv2", "mediapipe"):
+                    return real(name, *args)
+                if not found:
+                    raise ModuleNotFoundError(name)
+            with patch("importlib.import_module", load):
+                return doctor.diagnose(["video"], offline=True)["optional"]
+        for text in check(False).values():
+            self.assertIn("не установлен", text)
+        self.assertEqual(check(True), {"cv2": "есть", "mediapipe": "есть"})
+        self.assertNotIn("optional", doctor.diagnose(["environment"], offline=True))
+
     def test_version_and_isolation(self):
         with tempfile.TemporaryDirectory() as d, patch.object(route, "MODULES", Path(d)):
             def put(name, **needs):
@@ -77,8 +99,23 @@ class Modules(unittest.TestCase):
         major,minor,patch_id = modules["rig"]["version"].split(".")
         changed = dict(modules,rig=dict(modules["rig"],version=f"{major}.{minor}.{int(patch_id)+1}"))
         release.verify_bumps(["rig"],modules,changed)
-        self.assertEqual(set(release.affected(["rig"],changed)),{"rig","character","animation","catalog","shorts","portrait"})
-        self.assertEqual(release.affected(["environment"],modules),["environment"])
+        # requires и настоящие импорты: плеер дубля (video) берёт риг и запуск Godot, хотя в карточке их нет.
+        self.assertLessEqual({"rig","character","animation","catalog","shorts","portrait","video","godot","render","quality"},
+                             set(release.affected(["rig"],changed)))
+        self.assertIn("video",release.affected(["godot"],modules))
+        self.assertEqual(release.affected(["memory"],modules),["memory"])     # его код никто не берёт
+        graph = release.imports()
+        self.assertIn("scripts/rig_levels.py",graph["scripts/take.py"])
+        self.assertIn("scripts/pose_fit.py",graph["scripts/action.py"])    # запуск по имени файла
+        self.assertIn("scripts/portrait/build.py",graph["scripts/design_face.py"])
+        self.assertIn("scripts/rig_schema.py",graph["scripts/rig.py"])     # from . import
+
+    def test_since_without_git_says_so(self):
+        with tempfile.TemporaryDirectory() as d, patch.object(release, "ROOT", Path(d)), \
+                patch.object(release, "resolve", return_value={}), patch.object(release, "names", return_value=[]), \
+                patch.dict(os.environ, {"GIT_CEILING_DIRECTORIES": str(Path(d).parent)}), \
+                self.assertRaisesRegex(ValueError, "репозитори"):
+            release.release("HEAD")
 
     def test_no_old_runtime(self):
         root = route.ROOT
@@ -127,8 +164,57 @@ class Modules(unittest.TestCase):
             checked = call(work,"doctor.py","--all","--no-engine")
             self.assertEqual(checked.returncode,0,checked.stderr)
             self.assertEqual(json.loads(checked.stdout)["not_in_package"],sorted(release.OMIT))
+            # Копия копии: запись о пакете описывает новую папку, а не ту сборку, из которой всё началось.
+            (work/"VERSION").write_text("9.9\n","utf8")
+            again = Path(d)/"again"
+            self.assertEqual(call(work,"release.py","--setup",again).returncode,0)
+            record = json.loads((again/"PACK.json").read_text("utf8"))
+            self.assertEqual((record["version"],record["omitted"],record["files"]),("9.9",sorted(release.OMIT),{}))
             (installed/"recipes/short.json").write_bytes(b"{}")
             self.assertIn("повреждён",call(installed,"release.py","--setup",Path(d)/"other").stderr)
+
+    def test_commands_speak_utf8_on_cp1252(self):
+        """Компьютер с cp1252: у каждой команды --help проходит, а отчёт и отказ печатаются в UTF-8."""
+        probe = ("import runpy,sys\n"
+                 "path=sys.argv[1]; sys.path.insert(0,sys.argv[2]); sys.argv=[path,'--help']\n"
+                 "try:\n    runpy.run_path(path,run_name='__main__'); code=0\n"
+                 "except SystemExit as exc:\n    code=exc.code\n"
+                 "sys.__stderr__.write(f'\\nPROBE {code} {sys.stdout.encoding} {sys.stderr.encoding}\\n')\n")
+        env = dict(os.environ, PYTHONIOENCODING="cp1252", PYTHONUTF8="0", PYTHONDONTWRITEBYTECODE="1")
+        scripts = route.ROOT/"scripts"
+        commands = [p for p in sorted([*scripts.glob("*.py"), *scripts.glob("portrait/*.py")])
+                    if "__main__" in p.read_text("utf8")]
+        def run(path):
+            done = subprocess.run([sys.executable,"-B","-c",probe,str(path),str(path.parent)],
+                                  capture_output=True, env=env, timeout=120)
+            return path.relative_to(scripts).as_posix(), done.stderr.decode("utf8","replace").strip()
+        with ThreadPoolExecutor(2) as pool:
+            results = dict(pool.map(run, commands))
+        self.assertGreater(len(results), 40)
+        for name, err in results.items():
+            with self.subTest(name):
+                last = err.splitlines()[-1] if err else ""
+                self.assertRegex(last, r"^PROBE 0 ", err[-600:])
+                if name not in CP1252_WAITING:
+                    self.assertRegex(last, r"^PROBE 0 utf-?8 utf-?8$",
+                                     "добавь reconfigure обоим потокам, как в release.py")
+
+    def test_cyrillic_report_on_cp1252(self):
+        env = dict(os.environ, PYTHONIOENCODING="cp1252", PYTHONUTF8="0")
+        def call(script, *args):
+            done = subprocess.run([sys.executable,"-B",str(route.ROOT/"scripts"/script),*map(str,args)],
+                                  capture_output=True, env=env, timeout=300)
+            return done.returncode, done.stdout.decode("utf8"), done.stderr.decode("utf8")
+        with tempfile.TemporaryDirectory() as d:
+            work = Path(d)/"Рабочая копия"
+            code, out, err = call("release.py", "--setup", work)
+            self.assertEqual(code, 0, err)
+            self.assertEqual(Path(json.loads(out)["workspace"]).name, work.name)
+            code, out, err = call("release.py", "--setup", work)
+            self.assertIn("Нужна новая папка", err)
+            code, out, err = call("shotmap.py", "bake", Path(d)/"нет разметки", "plan.json", "out.json")
+            self.assertEqual(code, 1)
+            self.assertIn("нет разметки", err)
 
     def test_offline_editor(self):
         folder = route.ROOT / "assets/web"

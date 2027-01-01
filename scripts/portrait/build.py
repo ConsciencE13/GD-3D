@@ -1,5 +1,5 @@
 """Build a self-contained Godot project, bind GLB and audit from a pair of sheets."""
-import argparse, hashlib, json, shutil
+import argparse, hashlib, json, shutil, sys
 from pathlib import Path
 from time import perf_counter
 import numpy as np
@@ -164,4 +164,7 @@ def main():
       sha256=hashlib.sha256(dest.read_bytes()).hexdigest(),build_seconds=round(perf_counter()-t,3))
     (out/'build.json').write_text(json.dumps(info,indent=2),encoding='utf-8')
     print(dest,json.dumps(info))
-if __name__=='__main__': main()
+if __name__=='__main__':
+    for stream in (sys.stdout, sys.stderr):
+        stream.reconfigure(encoding="utf-8", errors="backslashreplace")
+    main()
