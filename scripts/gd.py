@@ -3,6 +3,7 @@
 from __future__ import annotations
 import argparse
 from contextlib import contextmanager
+from datetime import datetime
 from uuid import uuid4
 import json
 import math
@@ -22,6 +23,16 @@ TEMPLATE=HOME/"assets"/"template"
 STUDIO5=HOME/"assets"/"studio5"
 WIN=os.name=="nt"
 
+def writable_dir(path):
+    try:
+        path.mkdir(parents=True, exist_ok=True)
+        with tempfile.TemporaryFile(dir=path) as probe:
+            probe.write(b"ok")
+            probe.flush()
+    except OSError as err:
+        raise OSError(f"Godot cannot write to {path}: {err}") from err
+
+
 def profile_env(root):
     """Isolate only this invocation. Never edit Windows or user profile settings."""
     env=os.environ.copy()
@@ -33,10 +44,10 @@ def profile_env(root):
             env["PYTHONPATH"]=os.pathsep.join(filter(None,(env.get("PYTHONPATH"),user_site)))
         for key in ("APPDATA","LOCALAPPDATA","TMP","TEMP"):
             directory=root/key
-            directory.mkdir(exist_ok=True)
+            writable_dir(directory)
             env[key]=str(directory.resolve())
         for key in ("APPDATA","LOCALAPPDATA"):
-            (root/key/"Godot"/"app_userdata").mkdir(parents=True,exist_ok=True)
+            writable_dir(root/key/"Godot"/"app_userdata")
     return env
 
 def _spawn(cmd,**kwargs):
@@ -77,6 +88,33 @@ def run(cmd,root,timeout=90,env=None):
                 report=log.read_text(encoding="utf8",errors="replace")[-1600:]
         raise ValueError(f"Godot PID {p.pid} exited {p.returncode} (0x{p.returncode & 0xffffffff:08X}): {text[-1700:]} {report}")
     return text
+
+def open_project(project):
+    need((project/"project.godot").is_file(), "Missing project.godot")
+    binary=find_binary()
+    runtime=project/".godot"/"gd-3d-runtime"
+    env=profile_env(runtime)
+    started=datetime.now().astimezone()
+    folder=runtime/"runs"/f"{started:%Y%m%d-%H%M%S}-{uuid4().hex[:8]}"
+    writable_dir(folder)
+    log=folder/"godot.log"
+    console=folder/"console.log"
+    cmd=[binary,"--editor","--path",str(project),"--log-file",str(log)]
+    if WIN:
+        cmd+=["--rendering-method","gl_compatibility",
+              "--rendering-driver",os.getenv("GDPSX_DRIVER","opengl3_angle")]
+    run_info=dict(start=started.isoformat(),command=cmd)
+    with console.open("wb") as stream:
+        with _spawn(cmd,cwd=project,env=env,stdout=stream,stderr=subprocess.STDOUT) as proc:
+            run_info["pid"]=proc.pid
+            write(folder/"run.json",run_info)
+            print(f"Godot PID {proc.pid}; console: {console}",file=sys.stderr,flush=True)
+            code=proc.wait()
+    run_info.update(end=datetime.now().astimezone().isoformat(),exit_code=code)
+    write(folder/"run.json",run_info)
+    need(not code,f"Godot PID {proc.pid} exited 0x{code & 0xffffffff:08X}; see {console} and {log}")
+    return dict(project=str(project),log=str(log),console=str(console))
+
 
 def find_binary():
     binary=os.getenv("GODOT4")
@@ -291,6 +329,8 @@ def parser():
     pack.add_argument("--out",type=Path,required=True)
     check_zip=sub.add_parser("verify-pack",help="Check ZIP inventory and SHA-256 without running project code")
     check_zip.add_argument("archive",type=Path)
+    editor=sub.add_parser("open",help="Open a Godot project with isolated Windows profile and diagnostics")
+    editor.add_argument("project",type=Path)
     studio=sub.add_parser("studio",help="Native Godot two-sheet editor")
     studio.add_argument("project",type=Path,help="Folder for new projects")
     kate=sub.add_parser("kate",help="Build the independent Kate reference from the two calibrated sheets")
@@ -380,6 +420,8 @@ def main():
         return dict(projects=str(p),godot=str(binary))
     p=a.project.resolve()
     need(not p.is_relative_to(HOME),"Use a project outside the skill installations")
+    if a.command=="open":
+        return open_project(p)
     if a.command=="init":
         return init_project(p,a,catalog() if a.ref or a.set=="studio5" else {})
     need((p/"project.godot").is_file() and (p/"take.json").is_file(),"Missing GD-3D project")
