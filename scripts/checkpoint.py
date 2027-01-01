@@ -11,6 +11,25 @@ import tempfile
 from route import ROOT, resolve
 
 
+# Дубль по видео живёт отдельно от take.json. Эти файлы и ключи площадки следим без --track.
+TAKE_FILES = ("blocking.json", "reference/blocking.json", "reference/stage.json", "reference/hands.json")
+
+
+def automatic(rel):
+    return rel in TAKE_FILES or rel.endswith("_keys.json") and "/" not in rel
+
+
+def watched(project):
+    """Файлы дубля, которые сейчас есть в проекте."""
+    found = [rel for rel in TAKE_FILES if (project/rel).is_file()]
+    found += [path.name for path in project.glob("*_keys.json") if path.is_file()]
+    if "reference/stage.json" in found:
+        scenery = json.loads((project/"reference/stage.json").read_text("utf-8-sig")).get("set")
+        if scenery and (project/(scenery+".gd")).is_file():
+            found.append(scenery+".gd")
+    return found
+
+
 def snapshot(project, tracked):
     paths = {"take.json", "cast.json", "project.godot", *tracked}
     take = json.loads((project/"take.json").read_text("utf-8-sig"))
@@ -55,8 +74,10 @@ def load(project):
     data = latest(project)
     if not data["revision"]:
         return {"revision": 0, "status": "no checkpoint"}
-    current = snapshot(project, data["files"])
-    data["changed"] = [k for k,v in data.pop("files").items() if v != current[k]]
+    current = snapshot(project, [*data["files"], *watched(project)])
+    stored = data.pop("files")
+    data["changed"] = [k for k,v in stored.items() if v != current[k]]
+    data["new"] = sorted(set(current) - set(stored))
     data["versions_changed"] = {}
     for name, version in data["modules"].items():
         try:
@@ -79,8 +100,10 @@ def save(project, *, revision, modules, done, next_step, approved=None, issues=N
     if len(approved) + len(issues) > 24 or any(not text.strip() or len(text)>500
                                              for text in [done, next_step, *approved, *issues]):
         raise ValueError("Keep each note to 1–500 characters and use at most 24 active notes")
-    files = snapshot(project, old["files"] if track is None else track)
-    if len(files)>32 or None in files.values():
+    if track is None:
+        track = [k for k in old["files"] if not automatic(k) or (project/k).is_file()]
+    files = snapshot(project, [*track, *watched(project)])
+    if sum(not automatic(k) for k in files)>32 or None in files.values():
         raise ValueError("Check tracked files. Use up to 32 existing project files")
     versions = dict(old["modules"])
     versions.update({k:v["version"] for k,v in resolve(["core", *modules]).items()})
