@@ -194,15 +194,28 @@ def profile(row):
     return row
 
 
+def linear(channel):
+    """sRGB 0..255 в линейный свет, в котором записан цвет радужки профиля."""
+    v = channel/255
+    return v/12.92 if v <= .04045 else ((v+.055)/1.055)**2.4
+
+
 def fitted(name, layout, project, alias, entry):
-    """Готовый профиль героя studio.py под атлас его сборки.
+    """Готовый профиль героя studio.py под атлас и макияж его сборки.
 
     Лист лица приклеен к низу атласа, а одежда над ним у нарядов разной высоты: глаза
-    сдвигаются на эту разницу. Профиль, записанный в score.json числами, не трогается.
+    сдвигаются на эту разницу. Цвет радужки берётся из макияжа героя: слой перерисовывает
+    глаза и иначе делает зелёные карими. Профиль, записанный в score.json числами, не трогается.
     """
     seed = project/"source"/alias/"base.gdseed"
     if name not in ("woman", "man") or entry.get("ref") != "native" or not seed.is_file():
         return layout
+    recipe = seed.with_name("design.json")
+    look = read(recipe).get("look") if recipe.is_file() else None
+    if look and look != "natural":          # natural и есть цвет готового профиля
+        from studio_makeup import LOOKS
+        if look in LOOKS:
+            layout = dict(layout, iris=[round(linear(v), 3) for v in LOOKS[look]["iris"][0]])
     with ZipFile(seed) as archive, archive.open("atlas") as stream:
         width, height = Image.open(stream).size
     if width != layout["atlas"][0] or height == layout["atlas"][1]:

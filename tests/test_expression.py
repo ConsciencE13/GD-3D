@@ -172,7 +172,7 @@ func _init():
 
 class StudioFace(unittest.TestCase):
     """Лицо героя studio.py приклеено к низу атласа, а одежда над ним у нарядов разной высоты."""
-    def layout(self, spec, height, ref="native"):
+    def layout(self, spec, height, ref="native", look=None):
         with TemporaryDirectory() as d:
             project = Path(d)
             source = project/"source"/"lina"
@@ -184,6 +184,7 @@ class StudioFace(unittest.TestCase):
             dump(project/"take.json", dict(fps=10, duration=1, width=720, height=1280, shots=[dict(at=0)],
                                            actors=[dict(id="lead", cast="lina")]))
             dump(project/"cast.json", dict(lina=dict(ref=ref, sha256="0")))
+            dump(source/"design.json", {"look": look} if look else {})
             score = dict(version=1, roles=dict(lead=dict(profile=spec, beats=[dict(frame=0, pose="warm")])))
             return ex.compile_score(project, score)["roles"]["lead"]["profile"]
 
@@ -204,6 +205,13 @@ class StudioFace(unittest.TestCase):
         surf = self.layout("woman", 2435)
         self.assertEqual((surf["atlas"], surf["eyes"]), ([1171, 2435], [514, 1872, 78, 39]))
         self.assertEqual(surf["shape"], evening["shape"])
+
+    def test_eye_colour_follows_the_makeup(self):
+        brown = self.layout("woman", 2227)["iris"]
+        self.assertEqual(self.layout("woman", 2227, look="natural")["iris"], brown)
+        red, green, blue = self.layout("woman", 2435, look="island")["iris"]
+        self.assertGreater(green, .8*red)          # оливково-зелёный, а не карий
+        self.assertGreater(red, blue)
 
     def test_other_profiles_stay_as_written(self):
         self.assertEqual(self.layout("kate", 2435)["atlas"], [1171, 1835])
