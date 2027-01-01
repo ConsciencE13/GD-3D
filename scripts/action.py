@@ -17,6 +17,8 @@ import shutil
 import subprocess
 import sys
 
+import scenery
+
 ROOT = Path(__file__).resolve().parents[1]
 #        поле отчёта, порог, что делать при превышении
 LIMITS = [("body_px", 12, "тело дальше 12 px: смотри by_point и worst, проверь разметку и стороны L/R"),
@@ -54,25 +56,34 @@ def advice(fit, deck):
     return out
 
 
-def backdrop(name, scene):
-    """Положить площадку навыка в проект. Имя файла, которого нет в assets, ищется в самом проекте."""
-    for file in sorted((ROOT/"assets"/name).glob("*")) if name else []:
-        if file.suffix in (".gd", ".gdshader") or file.name.endswith("_keys.json"):
-            shutil.copyfile(file, scene/file.name)
-    if name and not (scene/f"{name}.gd").is_file():
-        raise ValueError(f"Нет площадки {name}: ни в assets/{name}, ни в проекте героя")
+def support(marks, name):
+    """Опора для решателя: чего нет в разметке, берётся из описания площадки."""
+    if marks.get("deck") is None:
+        return None
+    own = scenery.deck(name)
+    deck = {**{k: own[k] for k in ("points", "feet") if k in own}, **marks["deck"]}
+    if not deck.get("points") or not deck.get("feet"):
+        raise ValueError(f"В deck нужны points и feet: у площадки {name} своих размеров нет")
+    return deck
 
 
-def dress(stage, actor, deck, skin):
-    """Настройки плеера, которые в каждом проекте вписывали руками."""
-    lead = stage["actors"]["lead"]
-    lead["cast"] = actor
-    lead["hands"] = ["relaxed"]
+def slab(deck):
+    """Габарит опоры по точкам разметки: площадка с fit_deck строит плиту под него."""
+    return {k: [f(v[i] for v in deck["points"].values()) for i in range(3)] for k, f in (("min", min), ("max", max))}
+
+
+def dress(stage, actor, skin, role="lead", deck=None, node=None):
+    """Настройки плеера, которые в каждом проекте вписывали руками. Стопы ставит take.py init --deck."""
+    stage["actors"][role]["cast"] = actor
     stage.setdefault("look", {})["skin"] = skin
     if deck:
-        lead["step"] = {s: {"on": "board"} for s in "LR"}
-        stage["props"]["board"]["node"] = deck
+        stage["props"][deck]["node"] = node
     return stage
+
+
+def parts(hero):
+    """Что из проекта героя не едет в сцену: кэш движка и прежний дубль."""
+    return lambda folder, names: [n for n in names if n == ".godot" or n.startswith(".take-") or n == "reference" and Path(folder) == hero]
 
 
 def main(argv=None):
@@ -82,8 +93,10 @@ def main(argv=None):
     parser.add_argument("--actor", default="lead", help="ID героя в проекте")
     parser.add_argument("--marks", type=Path, required=True, help="разметка, формат в references/pose_fit.md")
     parser.add_argument("--ledger", type=Path, required=True, help="папка ledger из ingest.py")
-    parser.add_argument("--set", dest="scenery", default="", help="площадка: surf или NAME.gd из проекта героя")
-    parser.add_argument("--deck-node", default="Props/Board", help="узел опоры в площадке")
+    parser.add_argument("--set", dest="scenery", default="", help="площадка навыка (scenery.py list) или NAME.gd из проекта героя; пусто при опоре в разметке: platform")
+    parser.add_argument("--role", default="lead", help="имя роли в каналах")
+    parser.add_argument("--deck", default="board", help="имя опоры в каналах, если в разметке есть deck")
+    parser.add_argument("--deck-node", help="узел опоры в площадке, по умолчанию из её описания или Props/Board")
     parser.add_argument("--clip", type=Path, help="исходник этого плана, для pairs.mp4")
     parser.add_argument("--extra", type=Path, nargs="+", default=[], help="файлы в корень сцены, например board.png")
     parser.add_argument("--skin", choices=("cinema", "source"), default="cinema")
@@ -92,25 +105,38 @@ def main(argv=None):
     out = args.out.resolve()
     if out.exists() or out.is_relative_to(ROOT):
         raise ValueError(f"Нужна новая папка вне навыка: {out}")
+    if out.is_relative_to(args.hero.resolve()):
+        raise ValueError(f"Папка результата лежит внутри проекта героя, он скопировал бы сам себя. Выбери место рядом: {args.hero.resolve().parent}")
     for path in (args.hero, args.marks, args.ledger, *args.extra, *([args.clip] if args.clip else [])):
         if not path.exists():
             raise ValueError(f"Не найдено: {path}")
-    deck = json.loads(args.marks.read_text("utf8")).get("deck")
+    marks = json.loads(args.marks.read_text("utf8"))
+    site = args.scenery or ("platform" if marks.get("deck") is not None else "")      # Стопам нужен узел опоры.
+    if site and site not in scenery.sites() and not (args.hero/f"{site}.gd").is_file() \
+            and f"{site}.gd" not in [p.name for p in args.extra]:
+        raise ValueError(f"Нет площадки {site}: ни в навыке ({', '.join(scenery.sites())}), ни в проекте героя")
+    deck = support(marks, site)
+    node = args.deck_node or scenery.deck(site).get("node", "Props/Board")
     out.mkdir(parents=True)
+    (out/"marks.json").write_text(json.dumps({**marks, "deck": deck} if deck else marks, ensure_ascii=False, indent=1)+"\n", "utf8")
     scene = out/"scene"
-    fit = call("pose_fit.py", args.marks.resolve(), out/"staging.json", "--project", args.hero.resolve(), "--actor", args.actor,
+    fit = call("pose_fit.py", out/"marks.json", out/"staging.json", "--project", args.hero.resolve(), "--actor", args.actor,
+               "--role", args.role, "--deck", args.deck,
                "--report", out/"fit.json")
     call("shotmap.py", "bake", args.ledger.resolve(), out/"staging.json", out/"blocking.json")
-    shutil.copytree(args.hero, scene, ignore=shutil.ignore_patterns(".godot"))
-    backdrop(args.scenery, scene)
+    shutil.copytree(args.hero.resolve(), scene, ignore=parts(args.hero.resolve()))
     for file in args.extra:
         shutil.copyfile(file, scene/file.name)
-    call("take.py", "init", scene, out/"blocking.json", "--set", args.scenery)
+    if deck and scenery.sites().get(site, (None, {}))[1].get("fit_deck"):
+        spec = json.loads((scene/"take.json").read_text("utf8"))
+        (scene/"take.json").write_text(json.dumps({**spec, site: slab(deck)}, ensure_ascii=False, indent=1)+"\n", "utf8")
+    made = call("take.py", "init", scene, out/"blocking.json", "--set", site, *(["--deck", args.deck] if deck else []))
     sheet = scene/"reference/stage.json"
-    stage = dress(json.loads(sheet.read_text("utf8")), args.actor, deck and args.deck_node, args.skin)
+    stage = dress(json.loads(sheet.read_text("utf8")), args.actor, args.skin, args.role, deck and args.deck, node)
     sheet.write_text(json.dumps(stage, ensure_ascii=False, indent=1)+"\n", "utf8")
     check = call("take.py", "check", scene, "--out", out/"check", accept=(0, 2))
-    report = dict(out=str(out), fit={k: fit.get(k) for k in ("median_px", "body_px", "by_point", "limb_ratio", "foot_gap_mm", "face_miss_deg", "edges")},
+    report = dict(out=str(out), set=site, init={k: made[k] for k in ("notes", "warnings")},
+                  fit={k: fit.get(k) for k in ("median_px", "body_px", "by_point", "limb_ratio", "foot_gap_mm", "face_miss_deg", "edges")},
                   check={k: check.get(k) for k in ("ok", "problems", "warnings", "order_drift", "reach")}, advice=advice(fit, deck))
     if not check["ok"]:
         return dict(report, stopped="take.py check нашёл ошибки, кадры не сняты"), 2

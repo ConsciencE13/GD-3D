@@ -1,0 +1,17 @@
+{
+ "version": 1,
+ "about": "Пол и свет, всё правится в environment.tscn",
+ "set": "environment",
+ "files": [
+  "environment.gd",
+  "environment.tscn"
+ ],
+ "patch": {
+  "set": "environment",
+  "title": "Environment",
+  "set_scene": "environment.tscn",
+  "look": {
+   "skin": "cinema"
+  }
+ }
+}

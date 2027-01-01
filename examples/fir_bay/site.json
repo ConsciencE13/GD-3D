@@ -1,0 +1,11 @@
+{
+ "version": 1,
+ "about": "Причал, лес, озеро и лодочная станция; правится в environment.tscn",
+ "set": "environment",
+ "base": "empty",
+ "files": [
+  "environment.tscn"
+ ],
+ "take": "take.json",
+ "actors": false
+}

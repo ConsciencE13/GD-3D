@@ -1,0 +1,18 @@
+{
+ "version": 1,
+ "about": "Пустое место с опорой Props/Board: скейт, платформа, пробы",
+ "files": [
+  "platform.gd"
+ ],
+ "patch": {
+  "set": "platform",
+  "title": "Platform",
+  "look": {
+   "skin": "cinema"
+  }
+ },
+ "deck": {
+  "node": "Props/Board"
+ },
+ "fit_deck": true
+}

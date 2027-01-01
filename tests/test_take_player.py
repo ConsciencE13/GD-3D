@@ -8,6 +8,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from unittest.mock import patch
 
 import numpy as np
 
@@ -287,6 +288,60 @@ class Contract(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "нет кости"):
             take.inspect(self.doc, self.stage, {"lead": {}}, ["relaxed", "grip"])
 
+    def test_grip_names_are_checked(self):
+        self.stage["props"]["cup"]["parents"] = ["world", "lead.Hand.L"]
+        good = dict(self.stage, props=dict(cup=dict(self.stage["props"]["cup"], grip={"lead.Hand.L": "phone"})))
+        take.inspect(self.doc, good, seats=["phone"])
+        for grip, word in (({"lead.Hand.L": "phnoe"}, "phnoe"), ({"lead.Hand.R": "phone"}, "родителя")):
+            good["props"]["cup"]["grip"] = grip
+            with self.assertRaisesRegex(ValueError, word):
+                take.inspect(self.doc, good, seats=["phone"])
+
+    def test_check_does_not_pass_without_measuring(self):
+        """Движок подменён: вердикт check зависит только от отчёта плеера."""
+        data = dict(points=[], projected=dict(self.doc, tracks={}), misses={}, runs={}, order_drift=0, trace={})
+        with tempfile.TemporaryDirectory() as temp:
+            project = Path(temp)
+            found = take.names(self.doc)
+            with patch.object(take, "load", return_value=(self.doc, self.stage, found)), patch.object(take, "launch", return_value=data):
+                report = take.check(project)
+                self.assertFalse(report["ok"])
+                self.assertTrue(any("cup.center_xy" in row for row in report["problems"]))
+                self.assertTrue(take.check(project, skip=found["anchors"])["ok"])
+                with self.assertRaisesRegex(ValueError, "nope_xy"):
+                    take.check(project, skip=["nope_xy"])
+                self.stage["actors"]["lead"]["hand"] = ["clip"]
+                self.assertTrue(any("actors.lead.hand" in row for row in take.check(project)["warnings"]))
+                bare = dict(self.doc, tracks={k: v for k, v in self.doc["tracks"].items() if not k.endswith("_xy")})
+                with patch.object(take, "load", return_value=(bare, self.stage, take.names(bare))):
+                    report = take.check(project)
+                    self.assertTrue(report["ok"])
+                    self.assertIn("не измерялось", report["notes"][-1])
+
+    def test_actor_added_later_is_picked_up(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp).resolve()
+            project, blocking = root/"scene", root/"blocking.json"
+            shotmap.write(blocking, self.doc)
+            take.init(project, blocking)
+            (project/"cast.json").write_text(json.dumps({"lina": {}}), "utf-8")
+            report = take.init(project, blocking, update=True)
+            self.assertNotIn("укажи actors.lead.cast", report["todo"])
+            self.assertEqual(json.loads((project/"reference/stage.json").read_text("utf-8"))["actors"]["lead"]["cast"], "lina")
+
+    def test_old_shared_scripts_are_named(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp).resolve()
+            project, blocking = root/"scene", root/"blocking.json"
+            shotmap.write(blocking, self.doc)
+            self.assertEqual(take.init(project, blocking)["warnings"], [])
+            mark = json.loads((project/"gd-3d.json").read_text("utf-8"))
+            self.assertEqual(mark, dict(created=take.cast.VERSION, player=take.cast.VERSION))
+            with (project/"rig.gd").open("a", encoding="utf-8") as file:
+                file.write("# old\n")
+            self.assertIn("rig.gd", take.init(project, blocking, update=True)["warnings"][0])
+            self.assertIn("# old", (project/"rig.gd").read_text("utf-8"))
+
     def test_frame_list(self):
         self.assertEqual(take.frame_list(["0", "4-6"], 7), [0, 4, 5, 6])
         for bad in (["7"], ["3-1"], ["2", "1"], ["a"]):
@@ -343,11 +398,15 @@ class Contract(unittest.TestCase):
             book = json.loads(path.read_text("utf-8"))
             book["mug"] = {"bones": {"Index2": [1, 2, -40]}}
             book["fist"] = {"bones": {"Index2": [0, 0, 0]}}
+            del book["flip"]        # Проект 0.30: формы ещё не было, её добавит навык.
             path.write_text(json.dumps(book), "utf-8")
-            take.init(project, blocking, update=True)
+            report = take.init(project, blocking, update=True)
             shapes = json.loads(made.read_text("utf-8"))
             self.assertEqual(set(shapes.pop("mug")), {"Index2.L", "Index2.R"})
-            self.assertEqual(shapes, builtin)       # Встроенные формы проект не меняет.
+            # Место предмета плеер берёт из hands.json проекта, поэтому и пальцы оттуда же.
+            self.assertEqual(shapes.pop("fist")["Index2.L"], [0, 0, 0])
+            self.assertEqual(shapes, {k: v for k, v in builtin.items() if k != "fist"})
+            self.assertIn("fist", report["warnings"][0])
             path.unlink()
             take.init(project, blocking, update=True)
             self.assertEqual(json.loads(made.read_text("utf-8")), builtin)

@@ -10,6 +10,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT/"scripts"))
 import action
 import release
+import scenery
 
 GOOD = dict(body_px=8.4, face_miss_deg=3, foot_gap_mm=[9.3, 6.9], limb_ratio=dict(thigh=1.05), edges=["railL", "railR"])
 DECK = dict(points=dict(nose=[0, 0, 1], railL=[1, 0, 0], railR=[-1, 0, 0]))
@@ -27,28 +28,53 @@ class Action(unittest.TestCase):
         self.assertEqual(action.advice(dict(body_px=5), None), [])
 
     def test_scene_settings(self):
-        stage = action.dress(dict(actors=dict(lead={}), props=dict(board={})), "lina", "Props/Board", "cinema")
-        self.assertEqual(stage["actors"]["lead"]["step"]["R"], {"on": "board"})
-        self.assertEqual(stage["props"]["board"]["node"], "Props/Board")
-        self.assertNotIn("step", action.dress(dict(actors=dict(lead={}), props={}), "lina", None, "cinema")["actors"]["lead"])
-        with tempfile.TemporaryDirectory() as d:
-            action.backdrop("surf", Path(d))
-            self.assertTrue((Path(d)/"surf_keys.json").is_file() and (Path(d)/"surf_water.gdshader").is_file())
-            self.assertFalse((Path(d)/"take.json").exists())
-            with self.assertRaisesRegex(ValueError, "Нет площадки"):
-                action.backdrop("nowhere", Path(d))
+        stage = action.dress(dict(actors=dict(rider={}), props=dict(skate={})), "lina", "cinema", "rider", "skate", "Props/Skate")
+        self.assertEqual(stage["props"]["skate"]["node"], "Props/Skate")
+        self.assertEqual(stage["actors"]["rider"], {"cast": "lina"})     # Позы кисти ставит take.py init, если есть канал hand.
+
+    def test_support_comes_from_the_scenery(self):
+        own = scenery.deck("surf")
+        self.assertEqual(action.support(dict(deck={}), "surf"), {k: own[k] for k in ("points", "feet")})
+        self.assertEqual(action.support(dict(deck=dict(feet=dict(L=[0, 1, 0]))), "surf")["feet"], dict(L=[0, 1, 0]))
+        self.assertIsNone(action.support({}, "surf"))
+        with self.assertRaisesRegex(ValueError, "points и feet"):
+            action.support(dict(deck={}), "platform")
+        self.assertEqual(action.slab(DECK), dict(min=[-1, 0, 0], max=[1, 0, 1]))
 
     def test_refuses_existing_output(self):
         with tempfile.TemporaryDirectory() as d, self.assertRaisesRegex(ValueError, "новая папка"):
             action.main([d, "--hero", d, "--marks", d, "--ledger", d])
 
-    def test_plugin_has_both_skills(self):
+    def test_refuses_output_inside_the_hero(self):
+        with tempfile.TemporaryDirectory() as d:
+            hero = Path(d)/"hero"
+            hero.mkdir()
+            with self.assertRaisesRegex(ValueError, "внутри проекта героя"):
+                action.main([str(hero/"try1"), "--hero", str(hero), "--marks", d, "--ledger", d])
+            self.assertEqual(list(hero.iterdir()), [])
+            (hero/"reference").mkdir()
+            (hero/"native/reference").mkdir(parents=True)
+            self.assertEqual(action.parts(hero)(str(hero), ["reference", "native", ".godot", ".take-x"]), ["reference", ".godot", ".take-x"])
+            self.assertEqual(action.parts(hero)(str(hero/"native"), ["reference"]), [])
+
+    def test_unknown_scenery_is_refused_before_work(self):
+        with tempfile.TemporaryDirectory() as d:
+            home = Path(d)
+            (home/"hero").mkdir()
+            (home/"marks.json").write_text(json.dumps(dict(deck=DECK)), "utf8")
+            with self.assertRaisesRegex(ValueError, "Нет площадки nowhere"):
+                action.main([str(home/"try1"), "--hero", str(home/"hero"), "--marks", str(home/"marks.json"), "--ledger", d, "--set", "nowhere"])
+            self.assertFalse((home/"try1").exists())
+
+    def test_plugin_has_every_subskill(self):
         with tempfile.TemporaryDirectory() as d:
             report = release.plugin(Path(d)/"gd-3d")
-            self.assertEqual(report["skills"], ["/gd-3d:gd-3d", "/gd-3d:action"])
+            subs = sorted(p.parent.name for p in (ROOT/"subskills").glob("*/SKILL.md"))
+            self.assertIn("action", subs)
+            self.assertEqual(report["skills"], ["/gd-3d:gd-3d", *(f"/gd-3d:{name}" for name in subs)])
             home = Path(d)/"gd-3d"
             self.assertEqual(json.loads((home/".claude-plugin/plugin.json").read_text("utf8"))["name"], "gd-3d")
-            self.assertEqual(len(list(home.rglob("SKILL.md"))), 2)
+            self.assertEqual(len(list(home.rglob("SKILL.md"))), 1+len(subs))
             work = Path(d)/"work"
             # Установленный пакет распаковывается в рабочую копию вместе с подскилом.
             sys_root = release.ROOT
