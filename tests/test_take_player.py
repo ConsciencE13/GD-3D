@@ -329,6 +329,19 @@ class Contract(unittest.TestCase):
             self.assertNotIn("укажи actors.lead.cast", report["todo"])
             self.assertEqual(json.loads((project/"reference/stage.json").read_text("utf-8"))["actors"]["lead"]["cast"], "lina")
 
+    def test_old_shared_scripts_are_named(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp).resolve()
+            project, blocking = root/"scene", root/"blocking.json"
+            shotmap.write(blocking, self.doc)
+            self.assertEqual(take.init(project, blocking)["warnings"], [])
+            mark = json.loads((project/"gd-3d.json").read_text("utf-8"))
+            self.assertEqual(mark, dict(created=take.cast.VERSION, player=take.cast.VERSION))
+            with (project/"rig.gd").open("a", encoding="utf-8") as file:
+                file.write("# old\n")
+            self.assertIn("rig.gd", take.init(project, blocking, update=True)["warnings"][0])
+            self.assertIn("# old", (project/"rig.gd").read_text("utf-8"))
+
     def test_frame_list(self):
         self.assertEqual(take.frame_list(["0", "4-6"], 7), [0, 4, 5, 6])
         for bad in (["7"], ["3-1"], ["2", "1"], ["a"]):

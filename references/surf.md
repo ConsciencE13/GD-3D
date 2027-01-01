@@ -6,12 +6,12 @@
 
 ```bash
 python -B scripts/gd.py init PROJECT --set surf                     # новый проект с площадкой
-python -B scripts/take.py init PROJECT blocking.json --set surf --deck board
+python -B scripts/take.py init PROJECT blocking.json --set surf --deck board    # в готовый проект героя
 ```
 
-Если проект уже есть (например, собран через `studio.py`), скопируй в него `assets/surf/*.gd`, `*.gdshader` и `surf_keys.json`, затем запусти `take.py init`.
+Файлы площадки `take.py init` и `action.py` кладут в проект сами. Если `surf_keys.json` или шейдер в проекте уже есть, остаётся версия проекта, отличия от навыка названы в `warnings`.
 
-Доску двигают каналы `board.pos` и `board.rot`, узел `Props/Board` находится по имени сам. Стопы ставит на неё `--deck board`. `PROJECT/board.png` это рисунок доски, необязателен: без него доска гладкая розовая. Дальше по [take_player](take_player.md).
+Доску двигают каналы `board.pos` и `board.rot`, узел `Props/Board` находится по имени сам. Стопы ставит на неё `--deck board`. Размеры доски для разметки лежат в `assets/surf/site.json`, поле `deck`; в `action.py` достаточно `"deck": {}`. `PROJECT/board.png` это рисунок доски, необязателен: без него доска гладкая розовая. Дальше по [take_player](take_player.md).
 
 ## Исходник по кадрам
 
@@ -96,9 +96,10 @@ python -B scripts/take.py init PROJECT blocking.json --set surf --deck board
 ```bash
 python -B -m unittest tests.environment.test_surf
 GD_SURF_TEST=1 GODOT4=/путь/к/godot python -B -m unittest tests.environment.test_surf   # с кадрами, около 45 с
+GD_SURF_TEST=1 python -B -m unittest tests.environment.test_surf_frame                  # против эталона, около 10 с
 ```
 
-В PowerShell: `$env:GD_SURF_TEST=1; $env:GODOT4="..."`. Кадровым тестам нужны Pillow и numpy. Всего тестов 7.
+В PowerShell: `$env:GD_SURF_TEST=1; $env:GODOT4="..."`. Кадровым тестам нужны Pillow и numpy. Намеренно меняешь вид площадки: посмотри кадры, затем перепиши эталон с `GD_SURF_TEST=update`.
 
 Порядок кадров по пикселям проверяет `test_frame_depends_on_its_time_only`: `order_drift` площадку не видит.
 

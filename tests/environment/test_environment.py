@@ -8,13 +8,14 @@ from unittest.mock import patch
 ROOT=Path(__file__).resolve().parents[2]
 sys.path.insert(0,str(ROOT/"scripts"))
 import gd
+import scenery
 import validate
 
 
 class Environment(unittest.TestCase):
     def test_no_catalog_or_actor(self):
         with tempfile.TemporaryDirectory() as tmp, patch("gd.catalog",side_effect=AssertionError):
-            for name in ["headland","studio","marea","empty","fir_bay","surf"]:
+            for name in ["studio",*scenery.sites()]:
                 project=Path(tmp).resolve()/name
                 with patch.object(sys,"argv",["gd.py","init",str(project),"--set",name]):
                     gd.main()
@@ -29,6 +30,29 @@ class Environment(unittest.TestCase):
                 (project/(take["set"]+".gd")).unlink()
                 with self.assertRaisesRegex(ValueError,"Unknown set"):
                     validate.project_report(project)
+
+    def test_install_into_a_ready_project(self):
+        """Площадка ставится в любой проект и не затирает правки."""
+        with tempfile.TemporaryDirectory() as tmp:
+            for name in scenery.sites():
+                project=Path(tmp).resolve()/name
+                with patch.object(sys,"argv",["gd.py","init",str(project),"--set","studio"]):
+                    gd.main()
+                target,notes=scenery.install(name,project)
+                self.assertEqual(notes,[])
+                self.assertTrue((project/(target+".gd")).is_file())
+                self.assertEqual(scenery.install(name,project),(target,[]))
+            keys=Path(tmp).resolve()/"surf/surf_keys.json"
+            keys.write_text("{}","utf8")
+            target,notes=scenery.install("surf",keys.parent)
+            self.assertEqual(keys.read_text("utf8"),"{}")
+            self.assertIn("surf_keys.json",notes[0])
+            with self.assertRaisesRegex(ValueError,"--set environment"):
+                scenery.install("fir_bay",Path(tmp).resolve()/"empty")
+            with self.assertRaisesRegex(ValueError,"Нет площадки yard"):
+                scenery.install("yard",keys.parent)
+            (keys.parent/"yard.gd").touch()
+            self.assertEqual(scenery.install("yard",keys.parent),("yard",[]))
 
     def test_edit_restored_scene_and_add_first_actor(self):
         import zipfile

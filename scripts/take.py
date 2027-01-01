@@ -17,6 +17,7 @@ sys.dont_write_bytecode = True
 import cast
 import gd
 from rig_schema import NAMES
+import scenery as sites
 import shotmap
 from looks import unseen
 from timeline import need, number
@@ -323,9 +324,12 @@ def init(project, blocking, scenery=None, font=None, update=False, deck=None):
     if made:
         gd.init_project(project, argparse.Namespace(set="empty", ref=None), {})
     need((project/"project.godot").is_file(), f"Это не проект Godot: {project}")
+    place = []
     dest = project/FOLDER
     need(dest.is_dir() if update else not dest.exists(),
          f"Сначала init без --update: нет {dest}" if update else f"Уже есть {dest}. Для новой карты добавь --update")
+    if scenery:
+        scenery, place = sites.install(scenery, project)        # Площадка навыка ставится сама, своя уже лежит в проекте.
     old = shotmap.read(dest/"stage.json") if update else None
     stage = draft(doc, project, old, scenery)
     fresh = [k for k, v in stage["actors"].items() if not (old or {}).get("actors", {}).get(k, {}).get("step")]
@@ -346,12 +350,13 @@ def init(project, blocking, scenery=None, font=None, update=False, deck=None):
     for name, value in (("blocking.json", doc), ("stage.json", stage)):
         (dest/name).write_text(json.dumps(value, ensure_ascii=False, indent=1 if value is stage else None,
                                           allow_nan=False)+"\n", "utf-8")
+    gd.stamp(project, player=cast.VERSION)
     todo = [f"укажи actors.{k}.cast" for k, v in stage["actors"].items() if not v.get("cast")]
     todo += [f"укажи points.{k}: {{on, at}}" for k in point_names(doc, stage)]
     todo += [f"впиши текст text.{k}.text" for k, v in stage["text"].items() if v.get("text") == k]
     todo += feet
     return dict(project=str(project), created=made, stage=str(dest/"stage.json"), frames=len(doc["pts"]),
-                unused=names(doc)["unused"], todo=todo, notes=notes, warnings=[*hands, *unseen(project, stage)])
+                unused=names(doc)["unused"], todo=todo, notes=notes, warnings=[*place, *gd.outdated(project), *hands, *unseen(project, stage)])
 
 
 def load(project):
@@ -524,7 +529,7 @@ def main():
     a = sub.add_parser("init", help="положить плеер и карту в проект, составить stage.json")
     a.add_argument("project", type=Path)
     a.add_argument("blocking", type=Path)
-    a.add_argument("--set", dest="scenery", help="площадка NAME.gd из проекта, пустая строка: без площадки")
+    a.add_argument("--set", dest="scenery", help="площадка навыка (scenery.py list) или NAME.gd из проекта, пустая строка: без площадки")
     a.add_argument("--font", type=Path, help="шрифт надписей, копируется в проект")
     a.add_argument("--update", action="store_true", help="заменить карту и плеер, сохранить правки stage.json")
     a.add_argument("--deck", nargs="+", metavar="ИМЯ", help="на чём стоят стопы: предмет карты или world; для разных ролей РОЛЬ=ИМЯ")

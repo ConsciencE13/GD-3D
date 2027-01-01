@@ -134,9 +134,6 @@ class Chain(unittest.TestCase):
         run("pose_fit.py", root/"marks.json", root/"staging.json", "--project", cls.project, "--actor", "lina")
         cls.map = root/"blocking.json"
         shotmap.write(cls.map, shotmap.bake(meta(last+1), json.loads((root/"staging.json").read_text("utf8"))))
-        for file in (ROOT/"assets/surf").iterdir():
-            if file.suffix in (".gd", ".gdshader") or file.name == "surf_keys.json":
-                shutil.copyfile(file, cls.project/file.name)
 
     def setUp(self):
         shutil.rmtree(self.project/"reference", ignore_errors=True)
@@ -150,6 +147,30 @@ class Chain(unittest.TestCase):
                 self.assertTrue(report["ok"], report["problems"])
                 self.assertEqual(set(report["reach"]), {"lead.step.L", "lead.step.R"})
                 self.assertLess(max(v["mm"] for v in report["reach"].values()), 1)
+
+    def test_deck_matches_the_model(self):
+        """site.json, пример разметки и сетка доски в surf.gd это одна и та же опора."""
+        import scenery
+        deck = scenery.deck("surf")
+        sample = json.loads((ROOT/"recipes/surf_marks.json").read_text("utf8"))["deck"]
+        self.assertEqual({k: deck[k] for k in sample}, sample)
+        take.init(self.project, self.map, "surf", deck=["board"])
+        probe = self.project/"probe.gd"
+        probe.write_text("""extends RefCounted
+func sample(player: Node, i: int) -> void:
+	if i != 0:
+		return
+	var out := []
+	for v in (player.props["board"].node as MeshInstance3D).mesh.surface_get_arrays(0)[Mesh.ARRAY_VERTEX]:
+		out.append([v.x, v.y, v.z])
+	FileAccess.open("res://mesh.json", FileAccess.WRITE).store_string(JSON.stringify(out))
+""", "utf8")
+        path = self.project/"reference/stage.json"
+        path.write_text(json.dumps(dict(json.loads(path.read_text("utf8")), hook="res://probe.gd")), "utf8")
+        take.check(self.project)
+        mesh = np.array(json.loads((self.project/"mesh.json").read_text("utf8")))
+        for name, point in deck["points"].items():
+            self.assertLess(np.linalg.norm(mesh-point, axis=1).min(), .03, name)
 
     def test_check_explains_a_wrong_support(self):
         take.init(self.project, self.map, "surf", deck=["world"])

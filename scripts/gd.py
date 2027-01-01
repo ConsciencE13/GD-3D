@@ -188,9 +188,26 @@ def publish_dir(parent,prefix):
         if tmp.resolve()==tmp and tmp.parent==parent and not tmp.is_symlink():
             shutil.rmtree(tmp)
 
+MARK="gd-3d.json"
+CORE=("rig.gd","skin.gd","drive.gd","skin.gdshader","grade.gdshader")
+
+def stamp(project,**values):
+    """Which skill version made the project and its take player."""
+    path=project/MARK
+    write(path,{**(read(path) if path.is_file() else {}),**values})
+
+def outdated(project):
+    """Shared scripts are never replaced in an existing project, so say when they are not from this version."""
+    clean=lambda f: f.read_bytes().replace(b"\r\n",b"\n")
+    other=[n for n in CORE if (project/n).is_file() and clean(project/n)!=clean(TEMPLATE/n)]
+    made=read(project/MARK).get("created") if (project/MARK).is_file() else None
+    return [f"Проект собран {'навыком '+made if made else 'другой версией навыка'}, сейчас {VERSION}: отличаются {', '.join(other)}. "
+            "Они остаются прежними, обновляется только reference/. Нужен новый риг или шейдер кожи: собери проект заново"] if other else []
+
 def init_project(path,args,refs):
-    if args.set=="fir_bay":
-        need(not args.ref,"fir_bay is an environment. Register actors with cast after init")
+    import scenery
+    folder,site=scenery.sites().get(args.set,(None,{}))
+    need(site.get("actors",True) or not args.ref,f"{args.set} is an environment. Register actors with cast after init")
     if args.set=="studio5":
         need(not (args.ref),
              "studio5 uses all five verified actors. Omit --ref")
@@ -201,6 +218,7 @@ def init_project(path,args,refs):
         (project/"cast").mkdir()
         (project/"audio").mkdir()
         write(project/"cast.json",{})
+        stamp(project,created=VERSION)
         if args.set=="studio5":
             shutil.copytree(STUDIO5,project,dirs_exist_ok=True,
                             ignore=shutil.ignore_patterns(".godot","*.uid","*.import"))
@@ -218,29 +236,19 @@ def init_project(path,args,refs):
                     "takes":["group","portraits"]}
         if args.ref:
             add_actor(project,"lead",args.ref,refs)
-        if args.set in ("headland","marea","surf"):
-            location=HOME/("examples" if args.set=="headland" else "assets")/args.set
-            for f in location.iterdir():
-                if f.suffix in (".gd",".gdshader") or f.name=="surf_keys.json":
-                    shutil.copyfile(f,project/f.name)
-            spec=read(location/"take.json")
-            if args.set=="headland" and not args.ref:
-                spec["shots"]=[dict(at=0,eye=[0,1.55,3.6],aim=[0,1.4,-2],fov=44)]
+        if site:
+            scenery.install(args.set,project)
+        if site.get("take"):
+            spec=read(folder/site["take"])
         else:
             spec=dict(version="0.1",width=1280,height=720,fps=24,title="Studio",set="studio",duration=4.0,look=dict(skin="source",msaa=4,grade=0,dither=0,pixel=1),
                         actors=[dict(id="lead",cast="lead",path=[[0,0,0,0,0]],clips=[dict(at=0,clip="Stand")])],
                         shots=[dict(at=0,eye=[0,1,3.5],aim=[0,.9,0],fov=35,focus="lead")])
-        if args.set=="fir_bay":
-            source=HOME/"examples"/"fir_bay"
-            shutil.copyfile(HOME/"assets"/"empty"/"environment.gd",project/"environment.gd")
-            shutil.copyfile(source/"environment.tscn",project/"environment.tscn")
-            spec=read(source/"take.json")
-        if args.set=="empty":
-            for file in ("environment.gd","environment.tscn"):
-                shutil.copyfile(HOME/"assets"/"empty"/file,project/file)
-            spec.update(set="environment",title="Environment",set_scene="environment.tscn")
-            spec["look"]["skin"]="cinema"
+        patch=dict(site.get("patch",{}))
+        spec["look"].update(patch.pop("look",{}))
+        spec.update(patch)
         if not args.ref:
+            spec.update(site.get("bare",{}))
             spec["actors"]=[]
             for shot in spec["shots"]:
                 shot.pop("focus",None)
@@ -368,6 +376,7 @@ def render_stage(args,p,s,count):
         return result
 
 def parser():
+    import scenery
     ap=argparse.ArgumentParser(description=f"GD-3D {VERSION} · {__doc__}")
     ap.add_argument("--version",action="version",version="GD-3D "+VERSION)
     sub=ap.add_subparsers(dest="command",required=True)
@@ -400,7 +409,7 @@ def parser():
         c.add_argument("project",type=Path)
         if mode=="init":
             c.add_argument("--ref",choices=REFS,help="Optional lead. Omit to create scenery alone.")
-            c.add_argument("--set",choices=["empty","fir_bay","headland","marea","studio","studio5","surf"],default="empty")
+            c.add_argument("--set",choices=sorted({"studio","studio5",*scenery.sites()}),default="empty")
         if mode=="cast":
             c.add_argument("alias",nargs="?",help="New cast ID. --native keeps the ID of the source project")
             group=c.add_mutually_exclusive_group(required=True)
