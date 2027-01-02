@@ -88,6 +88,8 @@ def locals_(x):
 class Model:
     def __init__(self, rest, parents, marks):
         self.rest, self.parents, self.marks = rest, parents, marks
+        if odd := set(marks)-{"size", "range", "camera", "deck", "keys", "note"}:
+            raise ValueError(f"Незнакомые поля разметки: {', '.join(sorted(odd))}. Есть size, range, camera, deck, keys, note")
         need = set(POINTS.values()) | {"Hips"}
         for name in list(need):
             while parents[name]:
@@ -104,6 +106,8 @@ class Model:
         self.eye, self.view = eye, np.stack([right, np.cross(z, right), z])
         self.focal, self.aspect = .5/np.tan(np.radians(camera["fov"])/2), marks["size"][0]/marks["size"][1]
         self.deck = marks.get("deck")
+        if self.deck is not None and not (self.deck.get("points") and self.deck.get("feet")):
+            raise ValueError("В deck нужны points и feet. Размеры серфа лежат в assets/surf/site.json, action.py подставляет их сам. Опоры нет: убери deck совсем")
         names = list(POINTS)
         self.extra = {k: np.array(v, float) for k, v in (self.deck or {}).get("points", {}).items()}
         self.names = names+list(self.extra)
@@ -115,6 +119,12 @@ class Model:
         for i, f in enumerate(self.frames):
             for name, at in marks["keys"][str(f)].items():
                 if name in self.names:
+                    if at is None:                  # точки не видно
+                        continue
+                    spot = np.array(at if isinstance(at, list) and len(at) == 2 else [np.nan]*2, float)
+                    if not (np.isfinite(spot).all() and spot.min() >= -.5 and spot.max() <= 1.5):
+                        raise ValueError(f"Кадр {f}, точка {name}: {at}. Нужны доли кадра [x, y] от левого верхнего угла, "
+                                         "0..1, не пиксели. Точку далеко за кадром не отмечай")
                     self.seen[i, self.names.index(name)] = at
                 elif name not in HINTS:
                     raise ValueError(f"Кадр {f}: неизвестная точка {name}. Есть: {', '.join((*self.names, *HINTS))}")
@@ -370,13 +380,17 @@ def main():
                        ("upper_arm", "shoulder", "elbow"), ("forearm", "elbow", "wrist")):
         ratio = []
         for side in "LR":
-            p, q = (n if n == "neck" else n+side for n in (a, b))
-            i, j = model.names.index(p), model.names.index(q)
-            depth = -((points[i]+points[j])/2-model.eye)@model.view[2]
-            seen = np.linalg.norm((model.seen[:, i]-model.seen[:, j])*[model.aspect, 1], axis=1)*depth/model.focal
-            ratio.append(seen/np.linalg.norm(points[i]-points[j], axis=1))
+            ends = [[n] if n == "neck" else [n+side] for n in (a, b)]
+            if a == "neck" and np.isnan(model.seen[:, model.names.index(a), 0]).all():
+                ends[0] = ["shoulderL", "shoulderR"]                    # шея не отмечена: меряем от середины плеч
+            (p, p2), (q, q2) = ((np.mean([points[model.names.index(n)] for n in names], 0),
+                                 np.mean([model.seen[:, model.names.index(n)] for n in names], 0)) for names in ends)
+            depth = -((p+q)/2-model.eye)@model.view[2]
+            seen = np.linalg.norm((p2-q2)*[model.aspect, 1], axis=1)*depth/model.focal
+            ratio.append(seen/np.linalg.norm(p-q, axis=1))
         ratio = np.concatenate(ratio)
-        report["limb_ratio"][name] = round(float(np.nanpercentile(ratio, 80)), 2)
+        # null: концы звена вместе не отмечены ни на одном кадре, длину сверить не с чем.
+        report["limb_ratio"][name] = round(float(np.nanpercentile(ratio, 80)), 2) if np.isfinite(ratio).any() else None
     for k in np.argsort(-np.nan_to_num(px).ravel())[:8]:
         i, j = divmod(int(k), px.shape[1])
         report["worst"].append([model.frames[i], model.names[j], round(float(px[i, j]), 1)])

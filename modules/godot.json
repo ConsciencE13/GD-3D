@@ -1,10 +1,11 @@
 {
-  "version": "1.7.0",
+  "version": "1.8.0",
   "goal": "Импорт, сцена Godot, движок и запуск",
   "requires": {},
   "owns": [
     "references/godot.md",
     "scripts/gd.py",
+    "scripts/quiet.py",
     "scripts/transfer.py",
     "assets/template/project.godot",
     "assets/template/stage.tscn",

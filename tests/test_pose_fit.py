@@ -169,6 +169,18 @@ class PoseFit(unittest.TestCase):
         self.assertLess(report["by_point"]["railL"], 10)
         self.assertLess(report["body_px"], 9)
         self.assertLess(max(report["foot_gap_mm"]), 10)
+        full = report["limb_ratio"]
+        for row in keys.values():
+            for name in ("neck", "kneeL", "kneeR"):
+                row.pop(name, None)
+        with TemporaryDirectory() as root:
+            root = Path(root)
+            (root/"marks.json").write_text(json.dumps(marks(keys)), "utf-8")
+            with patch.object(sys, "argv", ["pose_fit", str(root/"marks.json"), str(root/"out.json"), "--report", str(root/"fit.json")]):
+                report = fit.main()
+            self.assertNotIn("NaN", (root/"fit.json").read_text("utf-8"))
+        self.assertIsNone(report["limb_ratio"]["thigh"])        # Колен нет: длину бедра сверить не с чем.
+        self.assertAlmostEqual(report["limb_ratio"]["torso"], full["torso"], delta=.1)
 
     def test_batch_equals_key_by_key(self):
         """Пачка строк с разными ключами даёт ровно те же невязки, что расчёт по одной."""
@@ -182,8 +194,15 @@ class PoseFit(unittest.TestCase):
 
     def test_bad_marks_are_refused(self):
         rest, parents = fit.skeleton(None, None)
+        with self.assertRaisesRegex(ValueError, "points и feet"):
+            fit.Model(rest, parents, dict(marks({}), deck={}))
+        with self.assertRaisesRegex(ValueError, "Незнакомые поля.*rnage"):
+            fit.Model(rest, parents, dict(marks({}), rnage=[0, 9]))
         with self.assertRaisesRegex(ValueError, "неизвестная точка"):
             fit.Model(rest, parents, marks({"0": dict(hipL=[.5, .5], yaw=0, deck_yaw=0, knee=[0, 0])}))
+        for bad in ([420, 300], [.5, None], [.5], .5, [.5, float("nan")]):
+            with self.subTest(bad), self.assertRaisesRegex(ValueError, "доли кадра"):
+                fit.Model(rest, parents, marks({"12": dict(wristL=bad, yaw=0, deck_yaw=0)}))
         with self.assertRaisesRegex(ValueError, "yaw"):
             fit.Model(rest, parents, marks({"0": dict(hipL=[.5, .5], hipR=[.5, .5])}))
 

@@ -118,7 +118,7 @@ def frontmatter(path="SKILL.md"):
 
 
 def pack(out):
-    """Small assets, examples and tests travel in one tar. Manuals and scripts stay readable."""
+    """Small assets, examples, tests and the maintainer's notes travel in one tar. Manuals and scripts stay readable."""
     out = Path(out).resolve()
     if out.exists() or out.is_relative_to(ROOT):
         raise ValueError(f"Нужен новый файл вне репозитория: {out}")
@@ -128,7 +128,7 @@ def pack(out):
         raise ValueError("Собирай пакет из репозитория или рабочей копии")
     everything = list(sources())
     data = {key: (ROOT/key).read_bytes() for key in everything if key not in OMIT}
-    inner = [key for key in data if key.split("/")[0] in ("agents","assets","examples","subskills","tests")
+    inner = [key for key in data if key.split("/")[0] in ("agents","assets","examples","subskills","tests","PLAN.md","HANDOFF.md")
              and len(data[key]) < 400_000]
     record = dict(version=data["VERSION"].decode().strip(), omitted=sorted(OMIT),
                   files={key: hashlib.sha256(raw).hexdigest() for key,raw in data.items()})

@@ -152,7 +152,8 @@ def inspect(doc, stage, bank=None, shapes=(), seats=None):
             if isinstance(grip, str):
                 need(on[-7:] in (".Hand.L", ".Hand.R"), f"{key}.grip.{on}: имя формы годится только для Hand.L и Hand.R")
                 need(seats is None or grip in seats, f"{key}.grip.{on}: формы {grip} нет в hands.json проекта, место предмета неизвестно. "
-                     f"Есть: {', '.join(seats or ())}. Своё место задай числами {{at, rot}}")
+                     f"Есть: {', '.join(seats or ())}. "
+                     "Готовую форму навыка добавит take.py init --update, свою запиши через rig_grasp.py --save PROJECT")
         need(number(row.get("settle", 0)) and row.get("settle", 0) >= 0, f"{key}.settle: нужно число от 0")
         for v in tracks.get(key+".parent", []):
             need(v is None or (v[0] == int(v[0]) and 0 <= v[0] < len(parents)),
@@ -285,7 +286,7 @@ def draft(doc, project, old, scenery):
     found = names(doc)
     bank = cast.read(project/"cast.json") if (project/"cast.json").is_file() else {}
     take = cast.read(project/"take.json") if (project/"take.json").is_file() else {}
-    stage = dict(version=1, set=take.get("set", ""), look=take.get("look", {}), actors={}, props={}, points={},
+    stage = dict(version=1, set=take.get("set", ""), look={**take.get("look", {}), "skin": "cinema"}, actors={}, props={}, points={},
                  text={}, focus=dict(aperture=2.4, clear_m=.285), hook="")
     stage.update(old or {})
     if scenery is not None:
@@ -322,6 +323,17 @@ def hand_shapes(project):
                     "Нужны новые: перенеси эти записи из assets/template/hands.json, повтори init --update и сверь предмет в руке"] if changed else []
 
 
+def add_seats(project, stage):
+    """Названные в grip готовые формы, которых в старом проекте ещё не было. Свои записи проекта не меняются."""
+    path = project/"hands.json"
+    own, skill = shotmap.read(path) if path.is_file() else {}, rig_levels.hand_book()
+    asked = {g for row in stage["props"].values() for g in row.get("grip", {}).values() if isinstance(g, str)}
+    fresh = {k: skill[k] for k in sorted(asked) if k != "note" and k in skill and k not in own}
+    if fresh:
+        cast.write(path, {**own, **fresh})
+    return [f"Формы кисти добавлены в hands.json проекта: {', '.join(fresh)}"] if fresh else []
+
+
 def init(project, blocking, scenery=None, font=None, update=False, deck=None):
     doc = shotmap.read(blocking)
     names(doc)
@@ -336,16 +348,22 @@ def init(project, blocking, scenery=None, font=None, update=False, deck=None):
          f"Сначала init без --update: нет {dest}" if update else f"Уже есть {dest}. Для новой карты добавь --update")
     if scenery:
         scenery, place = sites.install(scenery, project)        # Площадка навыка ставится сама, своя уже лежит в проекте.
-    old = shotmap.read(dest/"stage.json") if update else None
+    # Прерванный init мог оставить папку без stage.json: тогда собираем её с начала.
+    old = shotmap.read(dest/"stage.json") if update and (dest/"stage.json").is_file() else None
     stage = draft(doc, project, old, scenery)
     fresh = [k for k, v in stage["actors"].items() if not (old or {}).get("actors", {}).get(k, {}).get("step")]
     feet, notes = footing(doc, project, stage, deck, fresh)
+    # Студия снимает героя без света (skin source), чтобы сверять атлас с листом. В ролике он вышел бы плоским.
+    if stage["look"].get("skin") == "source":
+        notes.append("look.skin = source: свет сцены на героя не действует, он плоский. Для ролика поставь cinema")
     site = sites.sites().get(stage["set"], (None, {}))[1]
     if site.get("fit_deck") and stage["set"] not in shotmap.read(project/"take.json"):
         place.append(f"Опора {stage['set']} будет стандартного размера: в take.json нет блока {stage['set']} {{min, max}}. "
                      "Впиши в него крайние значения deck.points")
     if font:
         need(font.suffix.lower() in (".ttf", ".otf", ".woff", ".woff2", ".fnt") and font.is_file(), f"Не шрифт: {font}")
+    if rig_levels:
+        notes += add_seats(project, stage)
     shapes, hands = hand_shapes(project) if rig_levels else (None, [])
     dest.mkdir(exist_ok=update)
     for name in FILES:
@@ -369,6 +387,15 @@ def init(project, blocking, scenery=None, font=None, update=False, deck=None):
                 unused=names(doc)["unused"], todo=todo, notes=notes, warnings=[*place, *gd.outdated(project), *hands, *unseen(project, stage)])
 
 
+def same_grips(project, stage, shapes, seats):
+    """Место предмета плеер берёт из файла проекта, углы пальцев из reference: после смены хвата они расходятся."""
+    asked = {g for row in stage["props"].values() for g in row.get("grip", {}).values() if isinstance(g, str) and g in seats}
+    now = hand_shapes(project)[0] if asked else {}
+    stale = [g for g in sorted(asked) if set(now[g]) != set(shapes.get(g, {}))
+             or any(abs(a-b) > .5 for bone, turn in now[g].items() for a, b in zip(turn, shapes[g][bone]))]
+    need(not stale, f"Хват {', '.join(stale)} в hands.json проекта изменился, а пальцы дубля прежние. Повтори take.py init --update")
+
+
 def load(project):
     folder = project/FOLDER
     need((folder/"stage.json").is_file(), f"Нет {folder}. Сначала take.py init")
@@ -379,6 +406,8 @@ def load(project):
     shapes = shotmap.read(folder/"hands.json") if (folder/"hands.json").is_file() else {}
     seats = [k for k in shotmap.read(project/"hands.json") if k != "note"] if (project/"hands.json").is_file() else []
     found = inspect(doc, stage, bank, shapes, seats)
+    if rig_levels:
+        same_grips(project, stage, shapes, seats)
     need(not stage.get("set") or (project/(stage["set"]+".gd")).is_file(), f"Нет площадки {stage['set']}.gd")
     need(not stage["props"] or stage.get("set"), "Для предметов укажи set в stage.json")
     for key, row in stage["text"].items():
@@ -416,8 +445,7 @@ def watch(project, tmp, job, cmd, env, frames, size):
         if old:
             Path(old).unlink(missing_ok=True)
     with (tmp/"console.log").open("wb") as stream, \
-            gd._spawn([str(v) for v in cmd], cwd=project, env=env, stdout=stream,
-                      stderr=subprocess.STDOUT, **gd.hidden()) as proc:
+            gd.quiet.start(cmd, project, env, stream, subprocess.STDOUT, gd._spawn) as proc:
         done, moved, shown = 0, time.monotonic(), time.monotonic()
         try:
             while proc.poll() is None:
@@ -435,16 +463,17 @@ def watch(project, tmp, job, cmd, env, frames, size):
                 if frames and done and clock-shown > 15:
                     shown = clock
                     print(f"{done}/{frames}", file=sys.stderr, flush=True)
-                need(clock-moved < STALL + (0 if frames else .2*job["count"]), f"Godot не отвечает, готово кадров: {done}")
+                if clock-moved >= STALL + (0 if frames else .2*job["count"]):
+                    raise (gd.Refusal if done else ValueError)(f"Godot не отвечает, готово кадров: {done}")
         except BaseException:
             gd.stop(proc)
             raise
     log = (tmp/"console.log").read_text("utf-8", errors="replace")
     log = re.sub(r"\x1b\[[0-9;]*m", "", log).replace("ERROR: Failed to read the root certificate store.", "")
     if own := re.search(r"TAKE_ERROR (.*)", log):
-        raise ValueError(own[1])
-    need(not proc.returncode and "TAKE_OK" in log and not re.search(r"(?m)^(SCRIPT ERROR|SHADER ERROR|ERROR):", log),
-         f"Ошибка Godot, код {proc.returncode}: {log[-2600:]}")
+        raise gd.Refusal(own[1])
+    if proc.returncode or "TAKE_OK" not in log or re.search(r"(?m)^(SCRIPT ERROR|SHADER ERROR|ERROR):", log):
+        raise (gd.Refusal if done or "SCRIPT ERROR" in log else ValueError)(f"Ошибка Godot, код {proc.returncode}: {log[-2600:]}")
     return shotmap.read(Path(job["report"]))
 
 

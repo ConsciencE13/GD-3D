@@ -18,6 +18,7 @@ import shutil
 import subprocess
 import sys
 
+import reel
 import scenery
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -52,7 +53,11 @@ def advice(fit, deck):
     """Что поправить до полного рендера. Пустой список: числа в норме, кадры всё равно открыть."""
     top = lambda v: max(v) if isinstance(v, list) else v
     out = [text for key, limit, text in LIMITS if fit.get(key) is not None and top(fit[key]) > limit]
-    off = {k: v for k, v in fit.get("limb_ratio", {}).items() if v == v and not .87 <= v <= 1.15}
+    props = (deck or {}).get("points", {})
+    far = [f"{name} на кадре {frame} ({px:.0f} px)" for frame, name, px in fit.get("worst", []) if px > (150 if name in props else 60)]
+    if far:
+        out.append(f"точки далеко от разметки, проверь их первыми: {', '.join(far[:4])}")
+    off = {k: v for k, v in fit.get("limb_ratio", {}).items() if v is not None and not .87 <= v <= 1.15}
     if off:
         out.append(f"пропорции не те, собери героя с --proportions: {off}")
     points = (deck or {}).get("points", {})
@@ -111,13 +116,20 @@ def main(argv=None):
     parser.add_argument("--frames", nargs="+", help="только пробы, например 0 12 40-52")
     args = parser.parse_args(argv)
     out = args.out.resolve()
-    if out.exists() or out.is_relative_to(ROOT):
-        raise ValueError(f"Нужна новая папка вне навыка: {out}")
+    if out.is_relative_to(ROOT):
+        raise ValueError(f"Результат нельзя класть внутрь навыка: {out}")
+    if out.exists():
+        raise ValueError(f"Нужна новая папка, эта уже есть: {out}. Осталась от прерванного запуска и не нужна: удали её или назови другую")
     if out.is_relative_to(args.hero.resolve()):
         raise ValueError(f"Папка результата лежит внутри проекта героя, он скопировал бы сам себя. Выбери место рядом: {args.hero.resolve().parent}")
     for path in (args.hero, args.marks, args.ledger, *args.extra, *([args.clip] if args.clip else [])):
         if not path.exists():
             raise ValueError(f"Не найдено: {path}")
+    heroes = sorted(p.parent.name for p in (args.hero/"source").glob("*/base.gdseed"))
+    if args.actor not in heroes:
+        raise ValueError(f"Нет героя {args.actor} в {args.hero}. Есть: {', '.join(heroes) or 'ни одного, собери его через studio.py или native_refs.py'}")
+    if args.clip and reel.digest(args.clip) != json.loads((args.ledger/"timing.json").read_text("utf8"))["sha256"]:
+        raise ValueError(f"--clip не тот ролик, по которому сделана разметка: {args.clip}. Нужен файл этого же плана, из которого ingest.py собрал {args.ledger}")
     marks = json.loads(args.marks.read_text("utf8"))
     site = args.scenery or ("platform" if marks.get("deck") is not None else "")      # Стопам нужен узел опоры.
     if site and site not in scenery.sites() and not (args.hero/f"{site}.gd").is_file() \

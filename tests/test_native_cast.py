@@ -109,6 +109,22 @@ class NativeCast(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "in use"):
             run("cast", target, "--native", lina, "lina")
         self.assertEqual(listing(target), clean)
+        # Свободные волосы в проекте, чей skin.gd о них не знает.
+        import zipfile
+        loose, before = native(self.root/"Loose", "loose"), stage(self.root/"before")
+        seed = loose/"source/loose/base.gdseed"
+        with zipfile.ZipFile(seed, "w") as pack:
+            pack.writestr("info", '{"hair_style": ["beach", 9]}')
+        bank = cast.read(loose/"cast.json")
+        bank["loose"]["source"]["base.gdseed"] = cast.sha(seed)
+        cast.write(loose/"cast.json", bank)
+        (before/"skin.gd").write_text("extends Node", "utf8")
+        clean = listing(before)
+        with self.assertRaisesRegex(ValueError, "свободные волосы.*beach"):
+            run("cast", before, "--native", loose, "loose")
+        self.assertEqual(listing(before), clean)
+        report = run("cast", target, "--native", loose, "loose")
+        self.assertEqual(report["warnings"], [])
         # Плеер без поддержки .tscn и другая версия сценариев называются сразу.
         old = stage(self.root/"old")
         (old/"film.gd").write_text('path = "res://cast/%s.glb"', "utf8")

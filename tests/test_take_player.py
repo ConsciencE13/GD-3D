@@ -402,6 +402,18 @@ class Contract(unittest.TestCase):
             made = project/"reference/hands.json"
             builtin = json.loads(made.read_text("utf-8"))
             self.assertEqual(set(builtin), set(take.rig_levels.hand_book())-{"note"})
+            # Проект героя снимается без света, ролик со светом. Выбранное в stage.json не меняется, но названо.
+            sheet = project/"reference/stage.json"
+            row = json.loads(sheet.read_text("utf-8"))
+            self.assertEqual(row["look"]["skin"], "cinema")
+            hero = json.loads((project/"take.json").read_text("utf-8"))
+            hero["look"] = dict(hero.get("look", {}), skin="source", msaa=2)
+            (project/"take.json").write_text(json.dumps(hero), "utf-8")
+            self.assertEqual({k: take.draft(self.doc, project, None, None)["look"][k] for k in ("skin", "msaa")}, dict(skin="cinema", msaa=2))
+            sheet.write_text(json.dumps(dict(row, look=dict(row["look"], skin="source"))), "utf-8")
+            self.assertTrue(any("cinema" in n for n in take.init(project, blocking, update=True)["notes"]))
+            self.assertEqual(json.loads(sheet.read_text("utf-8"))["look"]["skin"], "source")
+            sheet.write_text(json.dumps(row), "utf-8")
             path = project/"hands.json"
             book = json.loads(path.read_text("utf-8"))
             book["mug"] = {"bones": {"Index2": [1, 2, -40]}}
@@ -415,6 +427,24 @@ class Contract(unittest.TestCase):
             self.assertEqual(shapes.pop("fist")["Index2.L"], [0, 0, 0])
             self.assertEqual(shapes, {k: v for k, v in builtin.items() if k != "fist"})
             self.assertIn("fist", report["warnings"][0])
+            # Форма названа в grip, а проект старше неё: init --update добавит место предмета, своё не тронет.
+            stage = project/"reference/stage.json"
+            row = json.loads(stage.read_text("utf-8"))
+            next(iter(row["props"].values()))["grip"] = {"lead.Hand.R": "flip"}
+            stage.write_text(json.dumps(row), "utf-8")
+            report = take.init(project, blocking, update=True)
+            self.assertTrue(any("flip" in n for n in report["notes"]), report["notes"])
+            saved = json.loads(path.read_text("utf-8"))
+            row, shapes = json.loads(stage.read_text("utf-8")), json.loads(made.read_text("utf-8"))
+            take.same_grips(project, row, shapes, list(saved))
+            other = json.loads(json.dumps(saved))
+            other["flip"]["bones"]["Index2"][2] += 9        # Хват пересчитан под другой телефон, init --update забыт.
+            path.write_text(json.dumps(other), "utf-8")
+            with self.assertRaisesRegex(ValueError, "flip.*init --update"):
+                take.same_grips(project, row, shapes, list(saved))
+            path.write_text(json.dumps(saved), "utf-8")
+            self.assertEqual(saved.pop("flip"), take.rig_levels.hand_book()["flip"])
+            self.assertEqual(saved, book)
             path.unlink()
             take.init(project, blocking, update=True)
             self.assertEqual(json.loads(made.read_text("utf-8")), builtin)
@@ -526,6 +556,19 @@ class Engine(unittest.TestCase):
             same(spy[bone], times(driven, euler(grip.get(bone, [0, 0, 0]))))
         z = math.radians(-11)/2
         same(spy["Ring2.L"], [0, 0, math.sin(z), math.cos(z)])
+        # Канала кисти нет, в grip названа форма: пальцы смыкаются сами.
+        plan = project/"reference/blocking.json"
+        doc = json.loads(plan.read_text("utf-8"))
+        kept = doc["tracks"].pop("lead.hand.L")
+        plan.write_text(json.dumps(doc), "utf-8")
+        stage["props"]["cup"]["grip"] = {"lead.Hand.L": "phone_hold"}
+        path.write_text(json.dumps(stage), "utf-8")
+        self.assertEqual(take.check(project, px=99, reach_mm=99, settle_mm=99)["order_drift"], 0)
+        spy, shape = json.loads((self.root/"spy.json").read_text("utf-8")), levels.hand_shape("phone_hold", ".L")
+        for bone in ("Index.L", "Thumb.L"):
+            same(spy[bone], euler(shape[bone]))
+        doc["tracks"]["lead.hand.L"] = kept
+        plan.write_text(json.dumps(doc), "utf-8")
         if ENGINE == "draw" and os.getenv("GD_TAKE_KEEP"):
             take.render(project, self.root/"full.rgb", ["16", "25", "46", "52"], png=Path(os.environ["GD_TAKE_KEEP"]))
 

@@ -17,10 +17,16 @@ import validate
 HOME = ROOT/"assets/surf"
 ENGINE = os.getenv("GD_SURF_TEST", "")
 FRAMES = 75
+# Вода самой волны: губа, выброс гребня, пыль. Доске не принадлежит и идёт по кадрам, как crest и curl.
+WAVE = {"crest_mist", "crest_throw", "lip", "puffs_top", "puffs_lip", "throw_drops", "lip_drops"}
 
 
-def keys():
-    return json.loads((HOME/"surf_keys.json").read_text("utf-8"))
+def keys(trace=False):
+    """Общий набор или, как в surf.gd, он же поверх обводки ролика."""
+    data = json.loads((HOME/"surf_keys.json").read_text("utf-8"))
+    if trace:
+        data.update(json.loads((HOME/"surf_trace.json").read_text("utf-8")))
+    return data
 
 
 def active(spec, f):
@@ -29,17 +35,19 @@ def active(spec, f):
     return not isinstance(rows[0], list) or (rows[0][0] < f or rows[0][1] > 0) and (f < rows[-1][0] or rows[-1][1] > 0)
 
 
-def project(path, shift=0.):
+def project(path, shift=0., trace=False, turn=0., roll=6):
     """Площадка в пустом проекте: доска едет по ключам, актёров нет."""
     shutil.copytree(ROOT/"assets/template", path, ignore=shutil.ignore_patterns(".godot", "*.uid", "*.import"))
     for f in HOME.iterdir():
         shutil.copyfile(f, path/f.name)
     (path/"cast.json").write_text("{}", "utf-8")
+    if trace:
+        surf(path, trace="surf_trace.json")
     ticks = [i/24 for i in range(FRAMES)]
     rows = lambda *v: [list(v) for _ in ticks]
     doc = dict(version=1, source_sha256="0"*64, pts=ticks, duration=FRAMES/24, size=[180, 320], shot=[0]*FRAMES, events=[], review=[],
                tracks={"camera.pos": rows(0, 1.3, 4.2), "camera.aim": rows(0, .717, 0), "camera.fov": rows(40),
-                       "board.pos": [[.4-.8*t/3+shift, .05+.1*t, .2] for t in ticks], "board.rot": [[-4, -60+40*t, 6] for t in ticks]})
+                       "board.pos": [[.4-.8*t/3+shift, .05+.1*t, .2] for t in ticks], "board.rot": [[-4, -60+40*t+turn, roll] for t in ticks]})
     blocking = path/"blocking.json"
     shotmap.write(blocking, doc)
     take.init(path, blocking, "surf")
@@ -50,9 +58,19 @@ def project(path, shift=0.):
     return path
 
 
+def surf(path, **own):
+    """Блок surf в take.json проекта."""
+    doc = json.loads((path/"take.json").read_text("utf-8"))
+    doc["surf"] = own
+    (path/"take.json").write_text(json.dumps(doc), "utf-8")
+
+
 class Keys(unittest.TestCase):
     def test_rows(self):
-        data = keys()
+        for trace in (False, True):
+            self.check_set(keys(trace))
+
+    def check_set(self, data):
         width = dict(body=4, crest=5, curl=5, froth=5, flow=2, glint=4, shore=2)
         for name, n in width.items():
             self.rows(name, data[name], n)
@@ -66,7 +84,12 @@ class Keys(unittest.TestCase):
             self.assertTrue(spec["kind"] == "sheet" or spec["count"] > 0)
             for name, n in (("a", 3), ("b", 3), ("va", 3), ("vb", 3), ("power", 1)):
                 self.rows(f"{spec['id']}.{name}", spec[name], n)
-        names = [s["id"] for s in data["foam"]]+[s["id"] for s in data["spray"]]
+        for spec in data["shell"]:
+            self.assertIn(spec.get("on", "world"), ("world", "board"))
+            for name, n in (("net", 45), ("cover", 3), ("power", 1)):
+                self.rows(f"{spec['id']}.{name}", spec[name], n)
+            self.assertEqual(len(spec.get("lean", [0, 0])), 2)
+        names = [s["id"] for s in data["shell"]]+[s["id"] for s in data["foam"]]+[s["id"] for s in data["spray"]]
         self.assertEqual(len(names), len(set(names)))
 
     def rows(self, name, value, n):
@@ -81,13 +104,48 @@ class Keys(unittest.TestCase):
         limit = int(re.search(r"const MARKS := (\d+)", (HOME/"surf.gd").read_text("utf-8"))[1])
         self.assertIn(f"const int MARKS = {limit};", (HOME/"surf_water.gdshader").read_text("utf-8"))
         for f in range(FRAMES):
-            live = [s["id"] for s in keys()["foam"] if active(s, f)]
+            live = [s["id"] for s in keys()["foam"]+keys(True)["foam"] if active(s, f)]
             self.assertLessEqual(len(live), limit, f)
 
+    def test_water_keeps_out_of_depth(self):
+        """Иначе полотна пены ныряют под волну и в них появляются дыры."""
+        water = (HOME/"surf_water.gdshader").read_text("utf-8")
+        self.assertIn("depth_draw_never", water)
+        self.assertRegex(water, r"ALPHA\s*=\s*1")
+        self.assertRegex((HOME/"surf.gd").read_text("utf-8"), r"water\.render_priority = -100")
+        for trace in (False, True):
+            self.assertLess(len(keys(trace)["shell"]), 40)      # у полотен порядок -40..-1
+
     def test_board_spray_follows_the_board(self):
-        held = [s for s in keys()["spray"] if s.get("on") == "board"]
-        for f in range(FRAMES):     # На каждом кадре у доски есть свои брызги.
-            self.assertTrue(any(active(s, f) for s in held), f)
+        for trace in (False, True):
+            held = [s for s in keys(trace)["spray"] if s.get("on") == "board" and "lean" not in s]
+            for f in range(FRAMES):     # На каждом кадре у доски есть свои брызги.
+                self.assertTrue(any(active(s, f) for s in held), f)
+
+    def test_default_foam_belongs_to_the_board(self):
+        """Всё, что идёт от доски, в её осях и без ключей по кадрам. В мире только вода самой волны."""
+        data = keys()
+        self.assertEqual(data["foam"], [])
+        self.assertTrue(data["shell"])
+        for spec in data["shell"]:
+            self.assertEqual(spec.get("on"), "board", spec["id"])
+            for name in ("net", "cover", "power"):
+                self.assertFalse(isinstance(spec[name][0], list), f"{spec['id']}.{name}: ключи по кадрам")
+        for spec in data["spray"]:
+            if spec["id"] in WAVE:
+                self.assertEqual(spec.get("on", "world"), "world", spec["id"])
+            else:
+                self.assertEqual((spec.get("on"), spec.get("aim")), ("board", "board"), spec["id"])
+                self.assertFalse(isinstance(spec["power"][0], list), spec["id"])
+
+    def test_trace_is_opt_in(self):
+        """Полотна, обведённые под один ролик, включает только take.json."""
+        self.assertIn("surf_trace.json", json.loads((HOME/"site.json").read_text("utf-8"))["files"])
+        self.assertNotIn("surf", json.loads((HOME/"take.json").read_text("utf-8")))
+        code = (HOME/"surf.gd").read_text("utf-8")
+        self.assertEqual(code.count("surf_trace"), 0)
+        self.assertIn('if own.has("trace"):', code)
+        self.assertTrue(all(s.get("on", "world") == "world" for s in keys(True)["shell"]))
 
     def test_time_is_absolute(self):
         code = (HOME/"surf.gd").read_text("utf-8")
@@ -128,6 +186,36 @@ class Picture(unittest.TestCase):
             self.assertTrue(g > r+25 and b > r+25, (r, g, b))
             r, g, b = pixels(run[0])[2:14, 100:170].mean((0, 1))
             self.assertTrue(r > b+30, (r, g, b))
+
+    def test_shells_lie_over_the_water(self):
+        import numpy as np
+        with tempfile.TemporaryDirectory() as tmp:
+            path = project(Path(tmp).resolve()/"scene", trace=True)
+            full = self.shoot(path, "full", [30, 44])
+            surf(path, trace="surf_trace.json", shell=[])
+            bare = self.shoot(path, "bare", [30, 44])
+            for f in full:
+                gap = np.asarray(full[f]).astype(int)-np.asarray(bare[f]).astype(int)
+                self.assertGreater((gap.max(2) > 25).mean(), .08, f)
+
+    def foam(self, path, frame):
+        """Где общие полотна меняют картинку: (x, y) центра и доля точек."""
+        import numpy as np
+        full = np.asarray(self.shoot(path, path.name+"_full", [frame])[frame]).astype(int)
+        surf(path, shell=[])
+        bare = np.asarray(self.shoot(path, path.name+"_bare", [frame])[frame]).astype(int)
+        y, x = np.nonzero(abs(full-bare).max(2) > 25)
+        return (x.mean(), y.mean()) if len(x) else (0, 0), len(x)/full[..., 0].size
+
+    def test_foam_rides_the_board(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp = Path(tmp).resolve()
+            here, area = self.foam(project(tmp/"a"), 20)
+            there, moved = self.foam(project(tmp/"b", .35), 20)
+            turned = self.foam(project(tmp/"c", turn=100), 20)[0]
+            self.assertGreater(min(area, moved), .02)
+            self.assertGreater(there[0]-here[0], 12)      # доска сдвинута на 0.35 м вправо
+            self.assertGreater(abs(turned[0]-here[0]), 12)  # курс повёрнут, след ушёл в другую сторону
 
     def test_spray_moves_with_the_board(self):
         import numpy as np

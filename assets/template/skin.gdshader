@@ -22,6 +22,24 @@ uniform float chin_y = 1.515;
 uniform mat4 hair_head;
 uniform bool follow_head = false;
 varying vec4 region;
+// Pairs of cone ends: shoulders, arms and chest in skeleton space, radius in w.
+uniform vec4 hair_body[20];
+
+vec3 clear_body(vec3 p, float s) {
+    for (int i = 0; i < 20; i += 2) {
+        vec3 a = hair_body[i].xyz;
+        vec3 b = hair_body[i+1].xyz-a;
+        float t = clamp(dot(p-a,b)/max(dot(b,b),1e-8),0.,1.);
+        vec3 q = p-a-b*t;
+        float size = length(q);
+        float gap = (size-mix(hair_body[i].w,hair_body[i+1].w,t))/s;
+        // Closer than 26 mm the layers press together but keep their order.
+        if (size > 1e-5 && gap < .026) {
+            p += q/size*(.003+.023*exp((gap-.026)/.023)-gap)*s;
+        }
+    }
+    return p;
+}
 
 varying vec3 vertex_color;
 varying vec3 lip;
@@ -70,6 +88,14 @@ void vertex() {
 #endif
         if (native_scale>0.) {
             region = vec4(texelFetch(colors,rest_index,0).xyz/native_scale,texelFetch(colors,index,0).a);
+            if (abs(region.w-.415)<.03 && region.y<1.56) {
+                VERTEX = mix(VERTEX,clear_body(VERTEX,native_scale),1.-smoothstep(1.47,1.56,region.y));
+            }
+            // Thin round strands would shade themselves in stripes: their shadow starts below the lock.
+            // Single hairs (.43) cast nothing, or the forehead gets a hatch of stray pixels.
+            if (IN_SHADOW_PASS && abs(region.w-.415)<.03) {
+                VERTEX -= inverse(mat3(MODEL_MATRIX))*INV_VIEW_MATRIX[2].xyz*(region.w>.415 ? 50. : .045);
+            }
             if (follow_head && abs(region.w-.5)<.01) {
                 // Let the locks frame the cheeks in a turn. Follow the neck
                 // lower down and keep the authored deformation at the ends.
@@ -179,6 +205,11 @@ void fragment() {
         } else if (region.w > .65) {
             float glint = pow(abs(dot(n,normalize(vec3(-.34,.4,.86)))),6.);
             base = mix(vec3(.28,.30,.36),vec3(1.,.98,.94),glint);
+        } else if (region.w > .25 && region.w < .45) {
+            // Loose strands. Fibres fade out before they get thinner than a pixel.
+            float u = UV.x*float(textureSize(atlas,0).x)*2.1+sin(p.y*31.)*.8;
+            float fibre = (.10*sin(u)+.08*sin(u*1.83+1.3))*(1.-smoothstep(.8,2.4,fwidth(u)));
+            base *= (1.+fibre)*mix(.84,1.08,abs(n.z));
         } else if (region.w > .25) {
             float u = UV.x*2630.+p.y*6.+sin(p.y*7.+p.x*15.);
             float fibre = (.066*sin(u)+.049*cos(u*1.7)+.03*sin(u*3.2))*(1.-smoothstep(1.,3.,fwidth(u)));
@@ -264,6 +295,10 @@ void fragment() {
 #if !defined(GDPSX_SOURCE) && !defined(GD_LOOK)
     ROUGHNESS = roughness;
     SPECULAR = 0.0;
+    // A strand takes the light of the whole hair mass on both of its sides.
+    if (abs(region.w-.415) < .03) {
+        NORMAL = FRONT_FACING ? NORMAL : -NORMAL;
+    } else
     if (dot(NORMAL, VIEW) < 0.0) {
         NORMAL = -NORMAL;
     }

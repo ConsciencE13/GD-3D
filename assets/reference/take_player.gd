@@ -312,7 +312,15 @@ func _actor(id: String, i: int) -> void:
 	node.pose(clock.data.pts[i])
 	var extra := {}
 	for side in ["L", "R"]:
-		_hand(a, rig, value("%s.hand.%s" % [id, side], i), "." + side, extra)
+		var own := "%s.hand.%s" % [id, side]
+		var row: Variant = value(own, i)
+		if row != null:
+			var low := int(floorf(row[0]))
+			_hand(a, rig, [a.hands[low], a.hands[mini(low + 1, a.hands.size() - 1)]], row[0] - low, "." + side, extra)
+		elif not clock.data.tracks.has(own):
+			var grip := _grip("%s.Hand.%s" % [id, side], i)
+			if grip[1] > 0.0:
+				_hand(a, rig, ["clip", grip[0]], grip[1], "." + side, extra)
 	_bones(rig, a.bones, i)
 	for side in ["L", "R"]:
 		_step(id, side, i)
@@ -339,15 +347,37 @@ func _bones(rig: Skeleton3D, list: Array, i: int) -> void:
 			rig.set_bone_pose_rotation(row[1], _q(v))
 
 
-## 0 is the clip, whole numbers are the poses of `hands`, fractions blend two neighbours.
+## Fingers of a hand without its own channel close on the object whose grip names a shape, CLOSE seconds around the hold.
+const CLOSE := 0.2
+func _grip(on: String, i: int) -> Array:
+	var best := ["", 0.0]
+	var first := shot_start(i)
+	for id in props:
+		var p: Dictionary = props[id]
+		var slot: int = p.parents.find(on)
+		if slot < 1 or not p.grip.get(on) is String:
+			continue
+		for way in [-1, 1]:
+			var j := i
+			while j >= first and j < clock.data.pts.size() and clock.data.shot[j] == clock.data.shot[i]:
+				var gap: float = absf(clock.data.pts[j] - clock.data.pts[i])
+				if gap >= CLOSE:
+					break
+				var row: Variant = held(id + ".parent", j, first)
+				if row != null and int(row[0]) == slot:
+					var near := 1.0 - smoothstep(0.0, CLOSE, gap)
+					if near > best[1]:
+						best = [p.grip[on], near]
+					break
+				j += way
+	return best
+
+
+## In a hand channel 0 is the clip, whole numbers are the poses of `hands`, fractions blend two neighbours.
 ## Rotations of derived bones go to `extra`: the driver adds them to its own value.
-func _hand(a: Dictionary, rig: Skeleton3D, row: Variant, side: String, extra: Dictionary) -> void:
-	if row == null:
-		return
+func _hand(a: Dictionary, rig: Skeleton3D, pair: Array, blend: float, side: String, extra: Dictionary) -> void:
 	if shapes.is_empty():
 		shapes = _json(folder.path_join("hands.json"))
-	var low := int(floorf(row[0]))
-	var pair := [a.hands[low], a.hands[mini(low + 1, a.hands.size() - 1)]]
 	var names := {}
 	for key in pair:
 		for bone: String in shapes.get(key, {}):
@@ -364,7 +394,7 @@ func _hand(a: Dictionary, rig: Skeleton3D, row: Variant, side: String, extra: Di
 				ends.append(_q(shapes[key][bone]))
 			else:
 				ends.append(Quaternion.IDENTITY if derived else rig.get_bone_pose_rotation(index))
-		var q: Quaternion = ends[0].slerp(ends[1], row[0] - low)
+		var q: Quaternion = ends[0].slerp(ends[1], blend)
 		if derived:
 			extra[index] = q
 		else:
