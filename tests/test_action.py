@@ -21,7 +21,7 @@ DECK = dict(points=dict(nose=[0, 0, 1], railL=[1, 0, 0], railR=[-1, 0, 0]))
 class Action(unittest.TestCase):
     def test_advice_names_the_cause(self):
         self.assertEqual(action.advice(GOOD, DECK), [])
-        for change, word in ((dict(body_px=19), "12 px"), (dict(limb_ratio=dict(shin=1.39)), "--proportions"),
+        for change, word in ((dict(body_px=19), "12 px"), (dict(worst=[[12, "wristL", 391.2], [0, "railL", 86]]), "wristL на кадре 12"), (dict(limb_ratio=dict(shin=1.39)), "--proportions"),
                              (dict(foot_gap_mm=[4, 40]), "лодыжка"), (dict(edges=["railL"]), "railR"), (dict(face_miss_deg=30), "head_yaw")):
             found = action.advice(dict(GOOD, **change), DECK)
             self.assertEqual(len(found), 1, change)
@@ -62,8 +62,16 @@ class Action(unittest.TestCase):
     def test_unknown_scenery_is_refused_before_work(self):
         with tempfile.TemporaryDirectory() as d:
             home = Path(d)
-            (home/"hero").mkdir()
+            seed = home/"hero/source/lead/base.gdseed"
+            seed.parent.mkdir(parents=True)
+            seed.touch()
             (home/"marks.json").write_text(json.dumps(dict(deck=DECK)), "utf8")
+            (home/"timing.json").write_text('{"sha256": "0"}', "utf8")
+            common = [str(home/"try1"), "--hero", str(home/"hero"), "--marks", str(home/"marks.json"), "--ledger", d]
+            with self.assertRaisesRegex(ValueError, "Нет героя lin .*Есть: lead"):
+                action.main([*common, "--actor", "lin"])
+            with self.assertRaisesRegex(ValueError, "не тот ролик"):
+                action.main([*common, "--clip", str(home/"marks.json")])
             with self.assertRaisesRegex(ValueError, "Нет площадки nowhere"):
                 action.main([str(home/"try1"), "--hero", str(home/"hero"), "--marks", str(home/"marks.json"), "--ledger", d, "--set", "nowhere"])
             self.assertFalse((home/"try1").exists())

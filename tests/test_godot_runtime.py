@@ -31,12 +31,18 @@ class GodotRuntimeTests(unittest.TestCase):
         self.assertTrue((Path(env["APPDATA"])/"Godot"/"app_userdata").is_dir())
 
     def test_engine_variable_order(self):
-        with patch.dict(os.environ, {"GODOT4": "/opt/four", "GODOT": "/opt/any"}):
-            self.assertEqual(gd.find_binary(), "/opt/four")
+        four, other = str(self.project/"four"), str(self.project/"any")
+        for path in (four, other):
+            Path(path).touch()
+        with patch.dict(os.environ, {"GODOT4": four, "GODOT": other}):
+            self.assertEqual(gd.find_binary(), four)
             os.environ["GODOT4"] = ""
-            self.assertEqual(gd.find_binary(), "/opt/any")
+            self.assertEqual(gd.find_binary(), other)
             del os.environ["GODOT4"]
-            self.assertEqual(gd.find_binary(), "/opt/any")
+            self.assertEqual(gd.find_binary(), other)
+            os.environ["GODOT"] = str(self.project/"нет.exe")
+            with self.assertRaisesRegex(ValueError, "Godot не найден.*GODOT4"):
+                gd.find_binary()
             del os.environ["GODOT"]
             with patch.object(gd.shutil, "which", return_value=None), \
                  patch.dict(os.environ, {"LOCALAPPDATA": str(self.project)}), \
@@ -138,6 +144,18 @@ class KeptProfile(unittest.TestCase):
         self.assertEqual(Path(tries[1]), self.root/"a"/"APPDATA")
         self.assertFalse((Path(tries[0])/"Godot"/"shader.bin").exists())
         self.assertEqual(self.env("b")["APPDATA"], tries[0])
+
+    def test_scene_error_is_not_repeated_and_keeps_the_cache(self):
+        tries = []
+
+        def work(env):
+            tries.append(Path(env["APPDATA"])/"Godot"/"shader.bin")
+            tries[-1].write_bytes(b"good")
+            raise gd.Refusal("предмет не в руке")
+        with self.assertRaisesRegex(ValueError, "предмет не в руке"):
+            gd.rendering(self.root/"a", self.binary, work)
+        self.assertEqual(len(tries), 1)
+        self.assertTrue(tries[0].is_file())
 
     def test_second_failure_is_reported(self):
         def work(env):
