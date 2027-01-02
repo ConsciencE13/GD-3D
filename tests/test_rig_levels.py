@@ -264,7 +264,8 @@ class RigLevelTests(unittest.TestCase):
                 levels.record_names(dict(rig=broken))
 
     def test_hand_shapes(self):
-        for name in ("relaxed", "fist", "point", "pinch", "grip", "glass", "phone", "flip", "flip_open"):
+        for name in ("relaxed", "fist", "point", "pinch", "grip", "glass", "phone", "flip", "flip_open",
+                     "phone_hold", "phone_selfie", "phone_call"):
             right, left = (levels.hand_shape(name, s) for s in (".R", ".L"))
             self.assertEqual({b[:-2] for b in right}, {b[:-2] for b in left})
             for bone, (x, y, z) in right.items():
@@ -397,6 +398,16 @@ class PhoneGrip(unittest.TestCase):
             with self.subTest(phone=box, use=use):
                 for a, b in zip(tips, tips[1:]):
                     self.assertGreater(np.linalg.norm(a-b), 12)
+
+    def test_ready_shapes_come_from_the_solver(self):
+        book = levels.hand_book()
+        for use in ("hold", "selfie", "call"):
+            item, shape = self.solved[(72, 9, 155), use][0], book["phone_"+use]
+            with self.subTest(use=use):
+                self.assertEqual(shape["size"], item["size"])
+                np.testing.assert_allclose(shape["at"], item["at"], atol=1.)
+                for bone, angles in shape["bones"].items():
+                    np.testing.assert_allclose(item["bones"][bone], angles, atol=2., err_msg=bone)
 
     def test_phone_grip_limits(self):
         with self.assertRaisesRegex(ValueError, "hold"):
