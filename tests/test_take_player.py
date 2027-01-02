@@ -544,6 +544,19 @@ class Engine(unittest.TestCase):
             same(spy[bone], times(driven, euler(grip.get(bone, [0, 0, 0]))))
         z = math.radians(-11)/2
         same(spy["Ring2.L"], [0, 0, math.sin(z), math.cos(z)])
+        # Канала кисти нет, в grip названа форма: пальцы смыкаются сами.
+        plan = project/"reference/blocking.json"
+        doc = json.loads(plan.read_text("utf-8"))
+        kept = doc["tracks"].pop("lead.hand.L")
+        plan.write_text(json.dumps(doc), "utf-8")
+        stage["props"]["cup"]["grip"] = {"lead.Hand.L": "phone_hold"}
+        path.write_text(json.dumps(stage), "utf-8")
+        self.assertEqual(take.check(project, px=99, reach_mm=99, settle_mm=99)["order_drift"], 0)
+        spy, shape = json.loads((self.root/"spy.json").read_text("utf-8")), levels.hand_shape("phone_hold", ".L")
+        for bone in ("Index.L", "Thumb.L"):
+            same(spy[bone], euler(shape[bone]))
+        doc["tracks"]["lead.hand.L"] = kept
+        plan.write_text(json.dumps(doc), "utf-8")
         if ENGINE == "draw" and os.getenv("GD_TAKE_KEEP"):
             take.render(project, self.root/"full.rgb", ["16", "25", "46", "52"], png=Path(os.environ["GD_TAKE_KEEP"]))
 
