@@ -297,6 +297,11 @@ def main():
     parser.add_argument("--fabric", choices=tuple(studio_swim.PRINTS), help="Принт купальника, без ключа hibiscus")
     parser.add_argument("--look", choices=("classic", *studio_makeup.LOOKS),
                         help="Макияж и волосы: natural к платью, island к купальнику, classic прежний портрет")
+    parser.add_argument("--hair", choices=studio_hair.STYLES,
+                        help="Причёска: beach длинные волнистые пряди (так и есть при макияже island), locks прежние пряди с листа")
+    parser.add_argument("--hair-color", metavar="NAME|FILE.json",
+                        help="Цвет причёски beach: "+", ".join(studio_hair.COLORS)
+                             + " или JSON с ключами "+", ".join(studio_hair.KEYS)+" вида #rrggbb")
     parser.add_argument("--proportions", metavar="NAME|FILE.json",
                         help="Длины звеньев относительно обычных: набор "+", ".join(studio_proportions.PRESETS)
                              + " или JSON с ключами "+", ".join(studio_proportions.LIMITS))
@@ -308,9 +313,16 @@ def main():
         raise ValueError("--fabric это принт купальника: добавь --outfit surf или убери ключ")
     if args.look not in (None, "classic") and not female:
         raise ValueError(f"--look {args.look} есть только у женских фигур, у мужских убери ключ")
+    look = args.look or ("island" if args.outfit == "surf" else "natural")
+    if args.hair == "beach" and (not female or look == "classic"):
+        raise ValueError("--hair beach есть только у женских фигур с --look natural или island")
+    if args.hair_color:
+        if not female or look == "classic" or (args.hair or ("beach" if look == "island" else "locks")) != "beach":
+            raise ValueError("--hair-color красит причёску beach: добавь --hair beach или убери ключ")
+        studio_hair.palette(args.hair_color)
     return native.create(args.project.resolve(), args.id or args.figure, None,
                          references=References(args.figure, args.rig, args.outfit, args.fabric or "hibiscus", args.look,
-                                               studio_proportions.load(args.proportions)))
+                                               studio_proportions.load(args.proportions), args.hair, args.hair_color))
 
 
 if __name__ == "__main__":

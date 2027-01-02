@@ -152,7 +152,7 @@ def _guide(head, side, azimuth, depth, tip, rng, count):
     path = np.concatenate((top, fall))
     path[9:] = head.clear(path[9:], ahead, .012+.016*(1-depth))
     line, run = _smooth_path(_blur(path, 2), count)
-    return line, run, ahead
+    return _blur(head.clear(line, ahead, .010+.012*(1-depth)), 2), run, ahead
 
 
 def _frame(line):
