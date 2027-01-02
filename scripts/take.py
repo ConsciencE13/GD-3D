@@ -416,8 +416,7 @@ def watch(project, tmp, job, cmd, env, frames, size):
         if old:
             Path(old).unlink(missing_ok=True)
     with (tmp/"console.log").open("wb") as stream, \
-            gd._spawn([str(v) for v in cmd], cwd=project, env=env, stdout=stream,
-                      stderr=subprocess.STDOUT, **gd.hidden()) as proc:
+            gd.quiet.start(cmd, project, env, stream, subprocess.STDOUT, gd._spawn) as proc:
         done, moved, shown = 0, time.monotonic(), time.monotonic()
         try:
             while proc.poll() is None:
