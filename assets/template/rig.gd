@@ -219,7 +219,7 @@ func _hand_bones(side := "") -> Array[int]:
 	return out
 
 
-## Именованная форма кисти: relaxed, fist, point, pinch, grip, glass, phone.
+## Именованная форма кисти: relaxed, fist, point, pinch, grip, glass, phone_hold, phone_selfie, phone_call, flip, flip_open.
 ## side "L" или "R". amount 0 оставляет позу клипа, 1 ставит форму целиком. diameter в метрах для grip.
 ## Вызывай после pose(). Повторный вызов с теми же числами даёт ту же позу. false при неизвестном имени.
 func hand_pose(side: String, shape: String, amount := 1.0, diameter := 0.04) -> bool:
