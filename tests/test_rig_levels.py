@@ -453,6 +453,28 @@ class GraspSave(unittest.TestCase):
     def saved(self):
         return json.loads(self.book.read_text(encoding="utf8"))
 
+    def test_phone_takes_the_hand_length_from_the_actor(self):
+        seen = []
+        def solve(box, use, lean, shift):
+            seen.append((box, use))
+            return dict(ITEM), report()
+        with patch.object(rig_grasp, "solve_phone", solve), patch.object(rig_grasp, "actor_hand", return_value=165.), \
+             patch.object(sys, "argv", ["rig_grasp.py", "mine2", "--box", "72", "9", "155", "--phone", "call",
+                                        "--actor", "lead", "--save", str(self.project)]), \
+             contextlib.redirect_stdout(io.StringIO()) as out:
+            self.assertEqual(rig_grasp.run(), 0)
+        np.testing.assert_allclose(seen[0][0], [v*180/165 for v in (72, 9, 155)])
+        self.assertEqual((seen[0][1], json.loads(out.getvalue())["hand_mm"]), ("call", 165.))
+
+    def test_phone_mode_names_the_keys_it_does_not_take(self):
+        for args in (("--phone", "hold", "--thumb", "face"), ("--phone", "hold", "--over", "5")):
+            with self.subTest(args=args), self.assertRaisesRegex(ValueError, "--phone"):
+                self.call("--save", self.project, *args)
+        with self.assertRaisesRegex(ValueError, "--actor"):
+            self.call("--out", self.project/"a.json", "--actor", "lead")
+        with self.assertRaisesRegex(ValueError, "base.gdseed"):
+            self.call("--save", self.project, "--actor", "nobody")
+
     def test_problems_name_the_finger_and_the_millimetres(self):
         self.assertEqual(rig_grasp.problems(report()), [])
         found = rig_grasp.problems(report(Little=BAD, Thumb=dict(pad_gap_mm=.1, deepest_mm=-4.8)))
