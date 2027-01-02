@@ -286,7 +286,7 @@ def draft(doc, project, old, scenery):
     found = names(doc)
     bank = cast.read(project/"cast.json") if (project/"cast.json").is_file() else {}
     take = cast.read(project/"take.json") if (project/"take.json").is_file() else {}
-    stage = dict(version=1, set=take.get("set", ""), look=take.get("look", {}), actors={}, props={}, points={},
+    stage = dict(version=1, set=take.get("set", ""), look={**take.get("look", {}), "skin": "cinema"}, actors={}, props={}, points={},
                  text={}, focus=dict(aperture=2.4, clear_m=.285), hook="")
     stage.update(old or {})
     if scenery is not None:
@@ -353,6 +353,9 @@ def init(project, blocking, scenery=None, font=None, update=False, deck=None):
     stage = draft(doc, project, old, scenery)
     fresh = [k for k, v in stage["actors"].items() if not (old or {}).get("actors", {}).get(k, {}).get("step")]
     feet, notes = footing(doc, project, stage, deck, fresh)
+    # Студия снимает героя без света (skin source), чтобы сверять атлас с листом. В ролике он вышел бы плоским.
+    if stage["look"].get("skin") == "source":
+        notes.append("look.skin = source: свет сцены на героя не действует, он плоский. Для ролика поставь cinema")
     site = sites.sites().get(stage["set"], (None, {}))[1]
     if site.get("fit_deck") and stage["set"] not in shotmap.read(project/"take.json"):
         place.append(f"Опора {stage['set']} будет стандартного размера: в take.json нет блока {stage['set']} {{min, max}}. "

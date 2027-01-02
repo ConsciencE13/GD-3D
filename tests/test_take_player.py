@@ -402,6 +402,18 @@ class Contract(unittest.TestCase):
             made = project/"reference/hands.json"
             builtin = json.loads(made.read_text("utf-8"))
             self.assertEqual(set(builtin), set(take.rig_levels.hand_book())-{"note"})
+            # Проект героя снимается без света, ролик со светом. Выбранное в stage.json не меняется, но названо.
+            sheet = project/"reference/stage.json"
+            row = json.loads(sheet.read_text("utf-8"))
+            self.assertEqual(row["look"]["skin"], "cinema")
+            hero = json.loads((project/"take.json").read_text("utf-8"))
+            hero["look"] = dict(hero.get("look", {}), skin="source", msaa=2)
+            (project/"take.json").write_text(json.dumps(hero), "utf-8")
+            self.assertEqual({k: take.draft(self.doc, project, None, None)["look"][k] for k in ("skin", "msaa")}, dict(skin="cinema", msaa=2))
+            sheet.write_text(json.dumps(dict(row, look=dict(row["look"], skin="source"))), "utf-8")
+            self.assertTrue(any("cinema" in n for n in take.init(project, blocking, update=True)["notes"]))
+            self.assertEqual(json.loads(sheet.read_text("utf-8"))["look"]["skin"], "source")
+            sheet.write_text(json.dumps(row), "utf-8")
             path = project/"hands.json"
             book = json.loads(path.read_text("utf-8"))
             book["mug"] = {"bones": {"Index2": [1, 2, -40]}}
