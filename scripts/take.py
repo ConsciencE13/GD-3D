@@ -383,6 +383,15 @@ def init(project, blocking, scenery=None, font=None, update=False, deck=None):
                 unused=names(doc)["unused"], todo=todo, notes=notes, warnings=[*place, *gd.outdated(project), *hands, *unseen(project, stage)])
 
 
+def same_grips(project, stage, shapes, seats):
+    """Место предмета плеер берёт из файла проекта, углы пальцев из reference: после смены хвата они расходятся."""
+    asked = {g for row in stage["props"].values() for g in row.get("grip", {}).values() if isinstance(g, str) and g in seats}
+    now = hand_shapes(project)[0] if asked else {}
+    stale = [g for g in sorted(asked) if set(now[g]) != set(shapes.get(g, {}))
+             or any(abs(a-b) > .5 for bone, turn in now[g].items() for a, b in zip(turn, shapes[g][bone]))]
+    need(not stale, f"Хват {', '.join(stale)} в hands.json проекта изменился, а пальцы дубля прежние. Повтори take.py init --update")
+
+
 def load(project):
     folder = project/FOLDER
     need((folder/"stage.json").is_file(), f"Нет {folder}. Сначала take.py init")
@@ -393,6 +402,8 @@ def load(project):
     shapes = shotmap.read(folder/"hands.json") if (folder/"hands.json").is_file() else {}
     seats = [k for k in shotmap.read(project/"hands.json") if k != "note"] if (project/"hands.json").is_file() else []
     found = inspect(doc, stage, bank, shapes, seats)
+    if rig_levels:
+        same_grips(project, stage, shapes, seats)
     need(not stage.get("set") or (project/(stage["set"]+".gd")).is_file(), f"Нет площадки {stage['set']}.gd")
     need(not stage["props"] or stage.get("set"), "Для предметов укажи set в stage.json")
     for key, row in stage["text"].items():

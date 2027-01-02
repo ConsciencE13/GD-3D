@@ -423,6 +423,14 @@ class Contract(unittest.TestCase):
             report = take.init(project, blocking, update=True)
             self.assertTrue(any("flip" in n for n in report["notes"]), report["notes"])
             saved = json.loads(path.read_text("utf-8"))
+            row, shapes = json.loads(stage.read_text("utf-8")), json.loads(made.read_text("utf-8"))
+            take.same_grips(project, row, shapes, list(saved))
+            other = json.loads(json.dumps(saved))
+            other["flip"]["bones"]["Index2"][2] += 9        # Хват пересчитан под другой телефон, init --update забыт.
+            path.write_text(json.dumps(other), "utf-8")
+            with self.assertRaisesRegex(ValueError, "flip.*init --update"):
+                take.same_grips(project, row, shapes, list(saved))
+            path.write_text(json.dumps(saved), "utf-8")
             self.assertEqual(saved.pop("flip"), take.rig_levels.hand_book()["flip"])
             self.assertEqual(saved, book)
             path.unlink()

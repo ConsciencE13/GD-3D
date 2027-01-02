@@ -520,7 +520,10 @@ def main():
     saved = bool(args.out) or args.force or not found
     if saved:
         write(path, {**book, args.name: item})
-    return dict(name=args.name, saved=saved, hand_mm=round(length, 1), problems=found, fingers=report), \
+    # Пальцы дубля лежат отдельной копией в reference, без обновления останутся прежними.
+    later = dict(next="Повтори take.py init --update, иначе пальцы в дубле останутся прежними") \
+        if saved and args.save and (args.save/"reference/stage.json").is_file() else {}
+    return dict(name=args.name, saved=saved, hand_mm=round(length, 1), problems=found, fingers=report, **later), \
         2 if found and not args.force else 0
 
 
