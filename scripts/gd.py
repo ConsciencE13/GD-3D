@@ -215,6 +215,7 @@ def find_binary():
     portable=Path(os.getenv("LOCALAPPDATA") or ".")/"Programs/Godot/4.6.3/Godot_v4.6.3-stable_win64_console.exe"
     binary=binary or (str(portable) if portable.is_file() else None) or shutil.which("godot4") or shutil.which("godot")
     need(binary,"Set GODOT4 (or GODOT) to the Godot 4 console executable")
+    need(Path(binary).is_file() or shutil.which(binary),f"Godot не найден: {binary}. Проверь путь в переменной GODOT4 (или GODOT)")
     return binary
 
 def check_version(version):

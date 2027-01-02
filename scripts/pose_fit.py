@@ -88,6 +88,8 @@ def locals_(x):
 class Model:
     def __init__(self, rest, parents, marks):
         self.rest, self.parents, self.marks = rest, parents, marks
+        if odd := set(marks)-{"size", "range", "camera", "deck", "keys", "note"}:
+            raise ValueError(f"Незнакомые поля разметки: {', '.join(sorted(odd))}. Есть size, range, camera, deck, keys, note")
         need = set(POINTS.values()) | {"Hips"}
         for name in list(need):
             while parents[name]:

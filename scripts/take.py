@@ -348,7 +348,8 @@ def init(project, blocking, scenery=None, font=None, update=False, deck=None):
          f"Сначала init без --update: нет {dest}" if update else f"Уже есть {dest}. Для новой карты добавь --update")
     if scenery:
         scenery, place = sites.install(scenery, project)        # Площадка навыка ставится сама, своя уже лежит в проекте.
-    old = shotmap.read(dest/"stage.json") if update else None
+    # Прерванный init мог оставить папку без stage.json: тогда собираем её с начала.
+    old = shotmap.read(dest/"stage.json") if update and (dest/"stage.json").is_file() else None
     stage = draft(doc, project, old, scenery)
     fresh = [k for k, v in stage["actors"].items() if not (old or {}).get("actors", {}).get(k, {}).get("step")]
     feet, notes = footing(doc, project, stage, deck, fresh)

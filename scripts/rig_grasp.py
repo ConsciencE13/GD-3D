@@ -507,6 +507,8 @@ def main():
         if args.name in levels.hand_book():
             raise ValueError("Это имя занято встроенной формой")
         path = args.save/"hands.json"
+        if not path.is_file():
+            raise ValueError(f"--save: {args.save} не проект GD-3D, в нём нет hands.json")
         book = json.loads(path.read_text(encoding="utf8"))
         if args.name in book and not args.replace:
             raise ValueError(f"Форма {args.name} уже есть в {path}. Другое имя или --replace")

@@ -31,12 +31,18 @@ class GodotRuntimeTests(unittest.TestCase):
         self.assertTrue((Path(env["APPDATA"])/"Godot"/"app_userdata").is_dir())
 
     def test_engine_variable_order(self):
-        with patch.dict(os.environ, {"GODOT4": "/opt/four", "GODOT": "/opt/any"}):
-            self.assertEqual(gd.find_binary(), "/opt/four")
+        four, other = str(self.project/"four"), str(self.project/"any")
+        for path in (four, other):
+            Path(path).touch()
+        with patch.dict(os.environ, {"GODOT4": four, "GODOT": other}):
+            self.assertEqual(gd.find_binary(), four)
             os.environ["GODOT4"] = ""
-            self.assertEqual(gd.find_binary(), "/opt/any")
+            self.assertEqual(gd.find_binary(), other)
             del os.environ["GODOT4"]
-            self.assertEqual(gd.find_binary(), "/opt/any")
+            self.assertEqual(gd.find_binary(), other)
+            os.environ["GODOT"] = str(self.project/"нет.exe")
+            with self.assertRaisesRegex(ValueError, "Godot не найден.*GODOT4"):
+                gd.find_binary()
             del os.environ["GODOT"]
             with patch.object(gd.shutil, "which", return_value=None), \
                  patch.dict(os.environ, {"LOCALAPPDATA": str(self.project)}), \

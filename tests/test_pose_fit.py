@@ -182,6 +182,8 @@ class PoseFit(unittest.TestCase):
 
     def test_bad_marks_are_refused(self):
         rest, parents = fit.skeleton(None, None)
+        with self.assertRaisesRegex(ValueError, "Незнакомые поля.*rnage"):
+            fit.Model(rest, parents, dict(marks({}), rnage=[0, 9]))
         with self.assertRaisesRegex(ValueError, "неизвестная точка"):
             fit.Model(rest, parents, marks({"0": dict(hipL=[.5, .5], yaw=0, deck_yaw=0, knee=[0, 0])}))
         for bad in ([420, 300], [.5, None], [.5], .5, [.5, float("nan")]):
