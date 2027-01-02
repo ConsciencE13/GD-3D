@@ -5,6 +5,7 @@
   "owns": [
     "references/godot.md",
     "scripts/gd.py",
+    "scripts/quiet.py",
     "scripts/transfer.py",
     "assets/template/project.godot",
     "assets/template/stage.tscn",

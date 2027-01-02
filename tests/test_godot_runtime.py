@@ -103,7 +103,7 @@ class KeptProfile(unittest.TestCase):
         self.root = Path(temp.name).resolve()
         self.binary = self.root/"Godot_test_console.exe"
         self.binary.write_bytes(b"x")
-        patcher = patch.dict(os.environ, {"GD3D_PROFILE": str(self.root/"kept")})
+        patcher = patch.dict(os.environ, {"GD3D_PROFILE": str(self.root/"kept"), "GD3D_PARALLEL": "0"})
         patcher.start()
         self.addCleanup(patcher.stop)
 
@@ -148,3 +148,60 @@ class KeptProfile(unittest.TestCase):
     def test_can_be_switched_off(self):
         with patch.dict(os.environ, {"GD3D_PROFILE": "off"}):
             self.assertEqual(Path(self.env("a")["APPDATA"]), self.root/"a"/"APPDATA")
+
+
+@unittest.skipUnless(os.name == "nt", "невидимый рабочий стол есть только в Windows")
+class QuietRun(unittest.TestCase):
+    LOOK = ("import ctypes,sys;u=ctypes.WinDLL('user32');k=ctypes.WinDLL('kernel32');b=ctypes.create_unicode_buffer(99);"
+            "u.GetThreadDesktop.restype=ctypes.c_void_p;k.GetCurrentProcess.restype=ctypes.c_void_p;"
+            "u.GetUserObjectInformationW(ctypes.c_void_p(u.GetThreadDesktop(k.GetCurrentThreadId())),2,b,198,None);"
+            "print(b.value,hex(k.GetPriorityClass(ctypes.c_void_p(k.GetCurrentProcess()))));print('ошибка',file=sys.stderr)")
+
+    def setUp(self):
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.root = Path(temp.name)/"Папка с пробелом"
+        self.root.mkdir()
+
+    def look(self, **env):
+        return gd.run([sys.executable, "-c", self.LOOK], self.root, 30, dict(os.environ, PYTHONIOENCODING="utf-8", **env))
+
+    def test_window_lives_on_its_own_desktop_with_low_priority(self):
+        with patch.dict(os.environ, {"GD3D_QUIET": ""}):
+            self.assertEqual(self.look(), "gd-3d 0x4000\n\nошибка")
+
+    def test_can_be_switched_off(self):
+        with patch.dict(os.environ, {"GD3D_QUIET": "off"}):
+            self.assertNotIn("gd-3d 0x4000", self.look())
+
+    def test_falls_back_to_the_usual_way(self):
+        with patch.object(gd.quiet.k32, "CreateJobObjectW", return_value=None), patch("sys.stderr"):
+            self.assertNotIn("gd-3d 0x4000", self.look())
+
+    def test_wrong_program_and_exit_code_are_reported(self):
+        with self.assertRaises(FileNotFoundError):
+            gd.run([self.root/"нет.exe"], self.root)
+        with self.assertRaisesRegex(ValueError, "exited 7"):
+            gd.run([sys.executable, "-c", "raise SystemExit(7)"], self.root, 30)
+
+    def test_child_of_the_wrapper_stops_too(self):
+        beat = self.root/"beat"
+        child = "import sys,time\nwhile True: open(sys.argv[1],'a').write('.'); time.sleep(.05)"
+        wrap = "import subprocess,sys; subprocess.run([sys.executable,'-c',sys.argv[1],sys.argv[2]])"
+        with self.assertRaises(gd.subprocess.TimeoutExpired):
+            gd.run([sys.executable, "-c", wrap, child, beat], self.root, 3)
+        size = beat.stat().st_size
+        self.assertGreater(size, 0)
+        time.sleep(.5)
+        self.assertEqual(beat.stat().st_size, size)
+
+    def test_third_render_waits_for_a_place(self):
+        with patch.dict(os.environ, {"GD3D_PARALLEL": "2"}), patch("sys.stderr"):
+            with gd.quiet.turn(self.root), gd.quiet.turn(self.root):
+                with self.assertRaisesRegex(ValueError, "не освободилось"), gd.quiet.turn(self.root, limit=.6):
+                    self.fail("третья съёмка пошла без очереди")
+            with gd.quiet.turn(self.root, limit=.6):
+                pass
+        with patch.dict(os.environ, {"GD3D_PARALLEL": "много"}), self.assertRaisesRegex(ValueError, "целое число"), \
+             gd.quiet.turn(self.root):
+            pass

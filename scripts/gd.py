@@ -17,6 +17,7 @@ import sys
 import tempfile
 import time
 sys.dont_write_bytecode=True
+import quiet
 from cast import HOME, VERSION, REFS, references_for, add_actor, add_native, catalog, read, verify, write
 from timeline import board, need, review, validate
 
@@ -83,6 +84,11 @@ def _claim(binary):
         return None                                 # Занят другой съёмкой или недоступен: молча временный.
 
 def rendering(tmp,binary,work):
+    """Съёмка по очереди: два чата не тормозят компьютер, третий ждёт."""
+    with quiet.turn():
+        return _rendering(tmp,binary,work)
+
+def _rendering(tmp,binary,work):
     """work(env) со съёмкой. Кэш шейдеров переживает запуск, TMP и журналы свои у каждого прогона.
 
     Godot не переживает испорченный кэш, поэтому отказ на сохранённом профиле сбрасывает его
@@ -131,17 +137,14 @@ def _finish(p,timeout,progress):
                 raise ValueError(f"Godot PID {p.pid} остановлен: нет нового кадра {timeout:g} с, готово {done}. "
                                  "На медленной машине задай больше секунд в GDPSX_STALL") from None
 
-def hidden():
-    """Ключи Popen для служебного запуска: без консоли поверх работы пользователя."""
-    if not WIN:
-        return {}
-    si=subprocess.STARTUPINFO()
-    si.dwFlags|=subprocess.STARTF_USESHOWWINDOW
-    si.wShowWindow=0
-    return dict(creationflags=subprocess.CREATE_NO_WINDOW,startupinfo=si)
+hidden=quiet.plain
 
 def stop(p):
     """Завершить и движок под консольной обёрткой Windows, иначе он остаётся висеть и держит журнал."""
+    if hasattr(p,"job"):
+        p.kill()
+        time.sleep(.4)
+        return
     if WIN and p.poll() is None:
         subprocess.run(["taskkill","/PID",str(p.pid),"/T","/F"],stdout=subprocess.DEVNULL,
                        stderr=subprocess.DEVNULL,**hidden())
@@ -154,16 +157,18 @@ def stop(p):
         p.kill()
 
 def run(cmd,root,timeout=90,env=None,progress=None):
-    kwargs=hidden()
-    with _spawn([str(x) for x in cmd],cwd=root,env=env,stdout=subprocess.PIPE,stderr=subprocess.PIPE,
-                encoding="utf-8",errors="replace",**kwargs) as p:
-        try:
-            stdout,stderr=_finish(p,timeout,progress)
-        except (subprocess.TimeoutExpired,ValueError):
-            stop(p)
-            p.communicate()
-            raise
-    text=re.sub(r"\x1b\[[0-9;]*m","",stdout+"\n"+stderr).strip()
+    with tempfile.TemporaryFile() as out, tempfile.TemporaryFile() as err:
+        with quiet.start(cmd,root,env,out,err,_spawn) as p:
+            try:
+                _finish(p,timeout,progress)
+            except BaseException:
+                stop(p)
+                raise
+        streams=[]
+        for f in (out,err):
+            f.seek(0)
+            streams.append(f.read().decode("utf-8","replace").replace("\r\n","\n"))
+    text=re.sub(r"\x1b\[[0-9;]*m","","\n".join(streams)).strip()
     if p.returncode:
         report=""
         if "--log-file" in cmd:
