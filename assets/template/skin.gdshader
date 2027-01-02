@@ -72,8 +72,9 @@ void vertex() {
             region = vec4(texelFetch(colors,rest_index,0).xyz/native_scale,texelFetch(colors,index,0).a);
 #ifdef GD_HAIR
             // Thin round strands would shade themselves in stripes: their shadow starts below the lock.
-            if (IN_SHADOW_PASS && abs(region.w-.4)<.01) {
-                VERTEX -= inverse(mat3(MODEL_MATRIX))*INV_VIEW_MATRIX[2].xyz*.018;
+            // Single hairs (.43) cast nothing, or the forehead gets a hatch of stray pixels.
+            if (IN_SHADOW_PASS && abs(region.w-.415)<.03) {
+                VERTEX -= inverse(mat3(MODEL_MATRIX))*INV_VIEW_MATRIX[2].xyz*(region.w>.415 ? 50. : .024);
             }
 #endif
             if (follow_head && abs(region.w-.5)<.01) {
@@ -188,7 +189,7 @@ void fragment() {
         } else if (region.w > .25 && region.w < .45) {
             // Loose strands. Fibres fade out before they get thinner than a pixel.
             float u = UV.x*float(textureSize(atlas,0).x)*2.1+sin(p.y*31.)*.8;
-            float fibre = (.075*sin(u)+.055*sin(u*1.83+1.3))*(1.-smoothstep(.8,2.4,fwidth(u)));
+            float fibre = (.10*sin(u)+.08*sin(u*1.83+1.3))*(1.-smoothstep(.8,2.4,fwidth(u)));
             base *= (1.+fibre)*mix(.84,1.08,abs(n.z));
         } else if (region.w > .25) {
             float u = UV.x*2630.+p.y*6.+sin(p.y*7.+p.x*15.);
@@ -275,6 +276,12 @@ void fragment() {
 #if !defined(GDPSX_SOURCE) && !defined(GD_LOOK)
     ROUGHNESS = roughness;
     SPECULAR = 0.0;
+#ifdef GD_HAIR
+    // A strand takes the light of the whole hair mass on both of its sides.
+    if (abs(region.w-.415) < .03) {
+        NORMAL = FRONT_FACING ? NORMAL : -NORMAL;
+    } else
+#endif
     if (dot(NORMAL, VIEW) < 0.0) {
         NORMAL = -NORMAL;
     }

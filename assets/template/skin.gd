@@ -45,10 +45,13 @@ static func _capture_part(mesh: MeshInstance3D, state: GLTFState) -> void:
             colors[i].a = 0.
         var last := 0
         # Loose strands carry their own colour and weights: .4 skips the older lock shading.
-        var strand := .4 if mesh.mesh.has_meta("hair_style") else .5
+        # Single hairs follow the locks in the list and get .43.
+        var style: Array = mesh.mesh.get_meta("hair_style",[])
+        var group := 0
         for region in mesh.mesh.get_meta("hair_ranges"):
             for i in range(int(region[0]),int(region[1])):
-                colors[i].a = strand
+                colors[i].a = .5 if style.is_empty() else .4 if group < int(style[1]) else .43
+            group += 1
             last = int(region[1])
         if mesh.mesh.get_meta("pendant",false):
             for i in range(last,boundary):
