@@ -29,9 +29,12 @@ var feather: Texture2D
 
 func mount(take: Dictionary = {}) -> void:
 	var own: Dictionary = take.get("surf", {})
-	keys = JSON.parse_string(FileAccess.get_file_as_string("res://" + own.get("keys", "surf_keys.json")))
+	keys = _json(own.get("keys", "surf_keys.json"))
+	# Обводка под один ролик включается только явно: она заменяет общие полотна и брызги.
+	if own.has("trace"):
+		keys.merge(_json(own.trace), true)
 	for name in own:
-		if name != "keys":
+		if name != "keys" and name != "trace":
 			keys[name] = own[name]
 	fps = float(keys.get("fps", 24))
 	rng.seed = int(keys.get("seed", 31))
@@ -48,6 +51,10 @@ func mount(take: Dictionary = {}) -> void:
 	for spec: Dictionary in keys.get("shell", []):
 		_shell(spec)
 	_twin()
+
+
+func _json(name: String) -> Dictionary:
+	return JSON.parse_string(FileAccess.get_file_as_string("res://" + name))
 
 
 ## Значение ключей [[кадр, числа...], ...] в дробном кадре. Кривая не выходит за соседние ключи.
@@ -120,9 +127,13 @@ func sample(t: float) -> void:
 	water.set_shader_parameter("mark_b", b)
 	var line: Array = key(keys.crest, f)
 	var top: float = line.max()
+	var lean := rad_to_deg(asin(clampf(here.basis.x.y, -1, 1)))	# > 0: борт +x выше
+	var turn := Basis(Vector3.UP, atan2(here.basis.z.x, here.basis.z.z))
+	var sea := _sea(f, here)
 	for row in shells:
 		var spec: Dictionary = row[0]
-		var power: float = key(spec.power, f)[0]
+		var gain := _lean(spec, lean)
+		var power: float = key(spec.power, f)[0] * gain
 		row[1].visible = power > .01
 		if power <= .01:
 			continue
@@ -130,14 +141,16 @@ func sample(t: float) -> void:
 		var flat: Array = key(spec.net, f)
 		for i in 15:
 			var p := Vector3(flat[i * 3], flat[i * 3 + 1], flat[i * 3 + 2])
-			net.append(here * p if i < 5 and spec.get("on", "world") == "board" else p)
+			if spec.get("on", "world") == "board":
+				p = _ride_point(spec, p, gain, here, turn, sea)
+			net.append(p)
 		row[2].set_shader_parameter("net", net)
 		row[2].set_shader_parameter("power", power)
 		row[2].set_shader_parameter("rim", top)
 		row[2].set_shader_parameter("cover", _v(key(spec.cover, f)))
 	for row in sprays:
 		var spec: Dictionary = row[0]
-		var power: float = key(spec.power, f)[0]
+		var power: float = key(spec.power, f)[0] * _lean(spec, lean)
 		row[1].visible = power > .01
 		if power <= .01:
 			continue
@@ -145,8 +158,9 @@ func sample(t: float) -> void:
 		m.set_shader_parameter("amount", power)
 		m.set_shader_parameter("from_a", _spot(spec, "a", f, here))
 		m.set_shader_parameter("from_b", _spot(spec, "b", f, here))
-		m.set_shader_parameter("speed_a", _v(key(spec.va, f)))
-		m.set_shader_parameter("speed_b", _v(key(spec.vb, f)))
+		var aim := turn if spec.get("aim", "world") == "board" else Basis.IDENTITY
+		m.set_shader_parameter("speed_a", aim * _v(key(spec.va, f)))
+		m.set_shader_parameter("speed_b", aim * _v(key(spec.vb, f)))
 	_look_twin(here)
 
 
@@ -154,6 +168,73 @@ func sample(t: float) -> void:
 func _spot(spec: Dictionary, end: String, f: float, here: Transform3D) -> Vector3:
 	var p := _v(key(spec[end], f))
 	return here * p if spec.get("on_" + end, spec.get("on", "world")) == "board" else p
+
+
+## Доля силы по крену доски: lean [от, до] в градусах, 0 при от, 1 при до. Без lean всегда 1.
+func _lean(spec: Dictionary, lean: float) -> float:
+	if not spec.has("lean"):
+		return 1.0
+	return smoothstep(float(spec.lean[0]), float(spec.lean[1]), lean)
+
+
+## Точка полотна on: board. x в сторону борта, z вдоль курса от доски, y это высота над водой.
+## Наклон доски полотно не повторяет: пена лежит на воде, а не на плоскости доски.
+func _ride_point(spec: Dictionary, p: Vector3, gain: float, here: Transform3D, turn: Basis, sea: Dictionary) -> Vector3:
+	var back := maxf(-p.z - .75, 0.0)
+	# След гнётся к центру поворота: это сторона заглублённого борта.
+	var side := p.x - float(spec.get("bend", 0)) * here.basis.x.y * back * back
+	var q := here.origin + turn * Vector3(side, 0, p.z)
+	var rise := p.y * (.5 + .5 * gain) if spec.has("lean") else p.y
+	q.y = _water_y(q.x, q.z, sea) + rise
+	return q
+
+
+# --- высота воды -------------------------------------------------------------
+
+## Всё, что нужно _water_y в этом кадре. Повторяет sheet() из surf_water.gdshader без губы.
+func _sea(f: float, here: Transform3D) -> Dictionary:
+	var run: Array = key(keys.flow, f)
+	var sea := {"body": key(keys.body, f), "crest": key(keys.crest, f), "flow": Vector2(run[0], run[1]),
+		"step": float(keys.get("knot_step", .75)), "fit": float(keys.get("fit", 1)), "ride": here * Vector3(0, -.055, 0),
+		"under": here.affine_inverse()}
+	var ride: Vector3 = sea.ride
+	var b: Array = sea.body
+	var a := asin(clampf((ride.z - b[0]) / (b[2] - b[0]), 0, 1) * sin(1.36))
+	sea.rest = b[1] + (_knot(sea.crest, ride.x, sea.step) - b[1]) * (1.0 - cos(a)) / (1.0 - cos(1.36))
+	return sea
+
+
+func _knot(a: Array, x: float, step: float) -> float:
+	var k := clampf(x / step + 2.0, 0.0, 3.999)
+	var i := int(k)
+	var f := k - i
+	var p0: float = a[maxi(i - 1, 0)]
+	var p1: float = a[i]
+	var p2: float = a[i + 1]
+	var p3: float = a[mini(i + 2, 4)]
+	return p1 + .5 * f * (p2 - p0 + f * (2.0 * p0 - 5.0 * p1 + 4.0 * p2 - p3 + f * (3.0 * (p1 - p2) + p3 - p0)))
+
+
+func _water_y(x: float, z: float, sea: Dictionary) -> float:
+	var b: Array = sea.body
+	var depth := clampf((z - b[0]) / (b[2] - b[0]), 0, 1)
+	var a := asin(depth * sin(1.36))
+	var f := a / 1.36
+	var y: float = b[1] + (_knot(sea.crest, x, sea.step) - b[1]) * (1.0 - cos(a)) / (1.0 - cos(1.36))
+	var flow: Vector2 = sea.flow
+	var p := Vector2(x, b[0] - z if z > b[0] else f * 2.3) - flow
+	var swell := .030 * sin(p.x * 1.9 + p.y * 1.1) + .022 * sin(p.x * -1.3 + p.y * 3.1 + 1.7) + .012 * sin(p.x * 4.3 + p.y * 4.9 + .6)
+	var ride: Vector3 = sea.ride
+	var dz := z - ride.z
+	var wide := exp(-pow((x - ride.x) / 2.4, 2) - (pow(dz / 1.7, 2) if dz > 0.0 else 0.0)) * (1.0 - smoothstep(0.0, .85, f))
+	y = y + swell * (1.0 - .55 * f) + (ride.y - sea.rest) * wide * float(sea.fit)
+	# Прогиб под днищем: без него пена висит над наклонённым хвостом.
+	var under: Transform3D = sea.under
+	var l := under * Vector3(x, y, z)
+	var shift := -(l.y + .052) / maxf(under.basis.y.y, .3)
+	var near := exp(-pow(l.x / .42, 2) - pow((l.z + .28) / .55, 2)) * float(sea.fit)
+	var over := exp(-pow(l.x / .55, 2) - pow((l.z - .05) / 1.05, 2)) * float(sea.fit)
+	return y + shift * (minf(over * 1.25, 1.0) if shift < 0.0 else near)
 
 
 # --- отражение ---------------------------------------------------------------
@@ -344,6 +425,7 @@ func _shell(spec: Dictionary) -> void:
 	for name in ["body", "torn", "lift", "salt", "silk"]:
 		if spec.has(name):
 			m.set_shader_parameter(name, float(spec[name]))
+	m.set_shader_parameter("soft", float(spec.get("soft", keys.get("soft", 0))))
 	for name in ["span", "speed", "ends"]:
 		if spec.has(name):
 			m.set_shader_parameter(name, Vector2(spec[name][0], spec[name][1]))
