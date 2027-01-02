@@ -3,7 +3,7 @@
  "about": "Волна, берег и закат по ключам; доска Props/Board",
  "files": [
   "surf.gd",
-  "surf_keys.json",
+  "surf_keys.json", "surf_trace.json",
   "surf_land.gdshader", "surf_shell.gdshader",
   "surf_sky.gdshader",
   "surf_spray.gdshader",
