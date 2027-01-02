@@ -59,6 +59,7 @@ def write_geometry(path: Path, spec, trunk, coat, fit, skull, face, head, *, rig
     meta = pack_geometry(path, arrays, atlas, scale, arm, mouth, dict(
                 head_start=offset, face_count=len(np.unique(skull[0]["faces"])),
                 hair_ranges=ranges, pendant=bool(spec["body"].get("pendant",False)), **marks,
+                **({"hair_style": spec["hair"]["style"]} if spec.get("hair") else {}),
                 ), skeleton, form)
     return dict(meta, rig_report=chosen) if chosen else meta
 

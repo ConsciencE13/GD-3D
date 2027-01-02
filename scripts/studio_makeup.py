@@ -11,6 +11,8 @@ import json
 import numpy as np
 from PIL import Image, ImageDraw, ImageFilter
 
+import studio_hair
+
 LOOKS = {
     "natural": dict(iris=((92, 56, 30), (150, 96, 50)), lips=(188, 88, 82), lid=(186, 124, 96), blush=.10, freckles=0),
     "island": dict(iris=((84, 82, 60), (148, 142, 106)), lips=(226, 116, 130), lid=(184, 116, 98), blush=.15, freckles=80,
@@ -206,9 +208,11 @@ def _cheeks(image, style, rng):
     return image
 
 
-def paint(face, look, lids):
-    """Вернуть портрет с макияжем. lids: контуры глаз из rig_face или из eyes.json."""
+def paint(face, look, lids, colors=None):
+    """Вернуть портрет с макияжем. lids: контуры глаз из rig_face или из eyes.json. colors: цвет пляжной причёски."""
     style, rng = LOOKS[look], np.random.default_rng(11)
+    if colors:
+        style = dict(style, hair=(np.array(colors["root"])*.55, np.array(colors["root"])*.45+np.array(colors["length"])*.55, colors["tip"]))
     image = np.asarray(face.convert("RGB"), float).copy()
     low = min(500, image.shape[0])
     hair = _hair_mask(image)
@@ -236,6 +240,9 @@ def paint(face, look, lids):
         value = np.clip((lum-14)/118, 0, 1)**.72
         root = np.interp(np.arange(image.shape[0]), [0, 70, 230], [.62, .84, 1.])[:, None]
         image = _mix(image, _tint(value*root, style["hair"]), hair)
+    if colors:
+        image = studio_hair.texture(image)
+    elif "hair" in style:
         tile = image[550:800, 144:584].mean(2)
         value = np.clip((tile-12)/105, 0, 1)**.70
         fall = np.interp(np.arange(250), [0, 60, 250], [.62, .90, 1.42])[:, None]
@@ -350,13 +357,14 @@ def default_lids():
 
 class Finish:
     """Последний шаг перед упаковкой: сетка уже с костями, портрет ещё исходный."""
-    def __init__(self, look):
-        self.look = look
+    def __init__(self, look, colors=None):
+        self.look, self.colors = look, colors
 
     def __call__(self, trunk, skull, coat, face):
         lids = skull[0].get("lids")
-        face = paint(face, self.look, lids or default_lids())
+        face = paint(face, self.look, lids or default_lids(), self.colors)
         lighten(trunk, coat)
+        studio_hair.place(trunk, coat)
         if lids:
             lashes(skull, lids, np.array(face.size, float))
         # Крупные грани щеки и носа дают рваный свет. Нормаль частично берётся у гладкого овала.

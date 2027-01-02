@@ -13,6 +13,7 @@ const _MOUTH := {
     "vibeman": Vector4(1635.5, 119.7, 21.0, -2.7)
 }
 static var _unlit: Shader
+static var _loose: Shader
 
 # Call once after generate_scene, while GLTFState still owns its ImporterMesh.
 # ArrayMesh stores COLOR as UNORM8. Keep the original floats without rebuilding
@@ -43,9 +44,11 @@ static func _capture_part(mesh: MeshInstance3D, state: GLTFState) -> void:
         for i in boundary:
             colors[i].a = 0.
         var last := 0
+        # Loose strands carry their own colour and weights: .4 skips the older lock shading.
+        var strand := .4 if mesh.mesh.has_meta("hair_style") else .5
         for region in mesh.mesh.get_meta("hair_ranges"):
             for i in range(int(region[0]),int(region[1])):
-                colors[i].a = .5
+                colors[i].a = strand
             last = int(region[1])
         if mesh.mesh.get_meta("pendant",false):
             for i in range(last,boundary):
@@ -100,6 +103,11 @@ static func apply(rig: Node3D, mode: String) -> void:
             atlas = ImageTexture.create_from_image(white)
         var material := ShaderMaterial.new()
         material.shader = _unlit if mode == "source" else _SHADER
+        if mode == "cinema" and mesh.mesh.has_meta("hair_style"):
+            if _loose == null:
+                _loose = Shader.new()
+                _loose.code = "#define GD_HAIR\n" + _SHADER.code
+            material.shader = _loose
         material.set_shader_parameter(&"atlas", atlas)
         material.set_shader_parameter(&"roughness", original.roughness)
         if mesh.mesh.has_meta("hair_ranges"):

@@ -19,6 +19,7 @@ import pair
 from pair_head import _part
 import studio_body
 import studio_costume
+import studio_hair
 import studio_makeup
 import studio_proportions
 import studio_swim
@@ -216,10 +217,12 @@ def _male_crown(skull, head):
 
 class References:
     def __init__(self, figure, rig="core", outfit="evening", fabric="hibiscus", look=None,
-                 proportions=None):
+                 proportions=None, hair=None, hair_color=None):
         self.figure = figure
         self.outfit, self.fabric = outfit, fabric
         self.look = look or ("island" if outfit == "surf" else "natural")
+        self.hair = hair or ("beach" if self.look == "island" else "locks")
+        self.hair_color = hair_color
         self.rig = rig
         self.proportions = studio_proportions.check(proportions) if proportions else None
         self.female = isinstance(studio_body.FIGURES[figure], studio_body.Female)
@@ -255,10 +258,17 @@ class References:
         studio_body.shape(trunk, self.figure)
         finish = None
         if self.female and self.look != "classic":
-            finish = studio_makeup.Finish(self.look)
+            colors = None
+            if self.hair != "locks":
+                colors = studio_hair.palette(self.hair_color or "sun")
+                spec["hair"] = dict(style=self.hair, color=colors)
+            finish = studio_makeup.Finish(self.look, colors)
             coat = studio_makeup.tan(coat, self.look)
             spec["look"] = self.look
-            studio_makeup.comb(trunk, face, coat, self.look)
+            if colors:
+                studio_hair.style(trunk, skull, self.hair, colors)
+            else:
+                studio_makeup.comb(trunk, face, coat, self.look)
         if self.outfit == "surf":
             coat = studio_swim.wear(trunk, coat, self.fabric)
             spec["outfit"] = dict(kind="surf", fabric=self.fabric)

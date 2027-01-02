@@ -96,6 +96,8 @@ func start() -> void:
 	if not info.get("hair_ranges",[]).is_empty():
 		mesh.set_meta("hair_ranges",info.hair_ranges)
 		mesh.set_meta("pendant",bool(info.get("pendant",false)))
+		if info.has("hair_style"):
+			mesh.set_meta("hair_style",info.hair_style)
 		mesh.set_meta("chin",float(info.mouth_mm[0])/(1000.*float(info.scale))-.051)
 	var material := StandardMaterial3D.new()
 	material.albedo_texture = atlas
