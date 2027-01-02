@@ -1,6 +1,7 @@
 """Уровни рига core, hands, full: порядок костей, веса, клипы, выбор уровня и правила."""
 import contextlib
 from copy import deepcopy
+import hashlib
 import io
 import json
 import os
@@ -317,6 +318,97 @@ class RigLevelTests(unittest.TestCase):
                 self.assertLess(row[key], .2, key)
             self.assertTrue(all(0 <= v < .2 for v in row["hands"].values()))
             self.assertLess(row["mirror_mm"], .01)
+
+
+def skin_of(item):
+    """Сетка всей правой кисти по записи hands.json, мм от запястья: своя прямая кинематика, не из решателя."""
+    hand = rig_grasp.Hand()
+    total, share = np.zeros_like(hand.p), np.zeros(len(hand.p))
+    for i, name in enumerate(rig_grasp.FINGERS):
+        base = rig_grasp.euler(item["bones"][name])
+        turns = [base]
+        for k, rule in zip("23", hand.rules[name]):
+            led = rig_grasp.matrix(levels.drive(rule, rig_grasp.quaternion(base)[None])[0])
+            turns.append(turns[-1]@led@rig_grasp.euler(item["bones"][name+k]))
+        joint = hand.joints[i]
+        at = [joint[0]]
+        for n in (1, 2):
+            at.append(at[-1]+turns[n-1]@(joint[n]-joint[n-1]))
+        for n in range(3):
+            w = hand.w[:, 2+3*i+n]
+            total += w[:, None]*((hand.p-joint[n])@turns[n].T+at[n])
+            share += w
+    return hand, total+(1-share)[:, None]*hand.p
+
+
+# Телефоны: настоящие 65, 72, 78 мм на кисти 180 мм и 72, 78 мм на кисти героини studio.py (165 мм).
+PHONES = ((65, 9, 148), (72, 9, 155), (78, 9, 162), (78.5, 9.8, 169), (85, 9.8, 177))
+
+
+class PhoneGrip(unittest.TestCase):
+    """Телефон держат как человек: на пальцах, мизинец снизу, большой палец над экраном или на кромке."""
+    @classmethod
+    def setUpClass(cls):
+        cls.solved = {(box, use): rig_grasp.solve_phone(box, use) for box in PHONES for use in ("hold", "selfie", "call")}
+
+    def local(self, item, points):
+        """Точки кисти в осях предмета: X ширина (пальцы за кромкой -X), Y толщина (экран -Y), Z длина."""
+        return (np.asarray(points)-item["at"])@rig_grasp.turn((0, 1, 0), np.radians(item["turn"][1]))
+
+    def test_widths_pass_the_thresholds(self):
+        for key, (item, report) in self.solved.items():
+            with self.subTest(phone=key):
+                self.assertEqual(rig_grasp.problems(report), [])
+
+    def test_saved_angles_keep_the_mesh_out_and_in_touch(self):
+        for (box, use), (item, report) in self.solved.items():
+            hand, skin = skin_of(item)
+            gap = rig_grasp.slab(skin, np.array(item["at"]), np.array(item["size"])/2,
+                                 rig_grasp.turn((0, 1, 0), np.radians(item["turn"][1])))
+            with self.subTest(phone=box, use=use):
+                self.assertGreater(gap.min(), -3.3)                   # вся кисть вместе с ладонью
+                for i, name in enumerate(rig_grasp.FINGERS):
+                    self.assertLess(abs(gap[hand.pads[i]]), 2.6, name)
+                self.assertLess(gap[np.setdiff1d(np.arange(len(skin)), np.concatenate(hand.own))].min(), 2.5, "ладонь")
+
+    def test_the_pose_reads_as_a_hand_holding_a_phone(self):
+        for (box, use), (item, report) in self.solved.items():
+            w, t, length = (v/2 for v in box)
+            pads = {name: self.local(item, row["pad"]) for name, row in report.items() if name != "Palm"}
+            with self.subTest(phone=box, use=use):
+                for name in ("Index", "Middle", "Ring"):              # за дальней кромкой, экран не закрыт
+                    self.assertLess(pads[name][0], -w+7, name)
+                x, y, z = pads["Thumb"]
+                if use == "call":                                     # у уха на экране пальцев нет
+                    self.assertGreater(x, w-3)
+                    self.assertLess(abs(y), t+2)
+                    self.assertLess(pads["Little"][0], -w+9)
+                else:
+                    self.assertLess(y, -t+1)                          # подушечка на стекле
+                    self.assertLess(abs(x), w-4)
+                    self.assertLess(pads["Little"][2], -length+3)     # мизинец полкой под нижним торцом
+                if use == "selfie":
+                    self.assertLess(z, -length*.3)                    # у кнопки съёмки внизу
+
+    def test_neighbouring_fingers_do_not_merge(self):
+        for (box, use), (item, report) in self.solved.items():
+            hand, skin = skin_of(item)
+            tips = [skin[hand.pads[i]] for i in range(1, 5)]
+            with self.subTest(phone=box, use=use):
+                for a, b in zip(tips, tips[1:]):
+                    self.assertGreater(np.linalg.norm(a-b), 12)
+
+    def test_phone_grip_limits(self):
+        with self.assertRaisesRegex(ValueError, "hold"):
+            rig_grasp.solve_phone([72, 9, 155], "wave")
+        with self.assertRaisesRegex(ValueError, "Телефон"):
+            rig_grasp.solve_phone([110, 9, 155])
+
+    def test_shapes_of_old_projects_are_unchanged(self):
+        book = levels.hand_book()
+        old = {k: book[k] for k in ("relaxed", "fist", "point", "pinch", "grip", "glass", "phone", "flip", "flip_open")}
+        self.assertEqual(hashlib.sha256(json.dumps(old, sort_keys=True).encode()).hexdigest(),
+                         "af01621c23c354c63195def3ebcdac2685baf0f7f0db92e02c923fc86c4fcca2")
 
 
 GOOD = dict(pad_gap_mm=.5, deepest_mm=-1.5)
