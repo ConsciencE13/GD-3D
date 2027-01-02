@@ -139,6 +139,18 @@ class KeptProfile(unittest.TestCase):
         self.assertFalse((Path(tries[0])/"Godot"/"shader.bin").exists())
         self.assertEqual(self.env("b")["APPDATA"], tries[0])
 
+    def test_scene_error_is_not_repeated_and_keeps_the_cache(self):
+        tries = []
+
+        def work(env):
+            tries.append(Path(env["APPDATA"])/"Godot"/"shader.bin")
+            tries[-1].write_bytes(b"good")
+            raise gd.Refusal("предмет не в руке")
+        with self.assertRaisesRegex(ValueError, "предмет не в руке"):
+            gd.rendering(self.root/"a", self.binary, work)
+        self.assertEqual(len(tries), 1)
+        self.assertTrue(tries[0].is_file())
+
     def test_second_failure_is_reported(self):
         def work(env):
             raise ValueError("сбой")

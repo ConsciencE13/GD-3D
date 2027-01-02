@@ -100,12 +100,17 @@ def _rendering(tmp,binary,work):
     root,lock=claim
     try:
         return work(dict(env,APPDATA=str(root/"APPDATA"),LOCALAPPDATA=str(root/"LOCALAPPDATA")))
-    except ValueError:
+    except Refusal:
+        raise
+    except ValueError as err:
         shutil.rmtree(root/"APPDATA",ignore_errors=True)
-        print("Съёмка с сохранённым кэшем шейдеров не удалась, повторяю без него",file=sys.stderr,flush=True)
+        print(f"Съёмка не началась ({str(err).strip()[:300]}). Сбрасываю сохранённый кэш шейдеров и повторяю один раз",file=sys.stderr,flush=True)
     finally:
         lock.close()
     return work(env)
+
+class Refusal(ValueError):
+    """Отказ не из-за кэша шейдеров: ошибка постановки или сценария, обрыв посреди кадров. Повтор его не исправит."""
 
 def _spawn(cmd,**kwargs):
     # Don't leave a blocking native error dialog after a failed background job.
@@ -134,7 +139,7 @@ def _finish(p,timeout,progress):
             if current!=done:
                 done,since=current,time.monotonic()
             elif time.monotonic()-since>timeout:
-                raise ValueError(f"Godot PID {p.pid} остановлен: нет нового кадра {timeout:g} с, готово {done}. "
+                raise (Refusal if done else ValueError)(f"Godot PID {p.pid} остановлен: нет нового кадра {timeout:g} с, готово {done}. "
                                  "На медленной машине задай больше секунд в GDPSX_STALL") from None
 
 hidden=quiet.plain
@@ -175,7 +180,7 @@ def run(cmd,root,timeout=90,env=None,progress=None):
             log=Path(cmd[cmd.index("--log-file")+1])
             if log.is_file():
                 report=log.read_text(encoding="utf8",errors="replace")[-1600:]
-        raise ValueError(f"Godot PID {p.pid} exited {p.returncode} (0x{p.returncode & 0xffffffff:08X}): {text[-1700:]} {report}")
+        raise (Refusal if progress and progress() else ValueError)(f"Godot PID {p.pid} exited {p.returncode} (0x{p.returncode & 0xffffffff:08X}): {text[-1700:]} {report}")
     return text
 
 def open_project(project):
@@ -258,6 +263,17 @@ def outdated(project):
     made=read(project/MARK).get("created") if (project/MARK).is_file() else None
     return [f"Проект собран {'навыком '+made if made else 'другой версией навыка'}, сейчас {VERSION}: отличаются {', '.join(other)}. "
             "Они остаются прежними, обновляется только reference/. Нужен новый риг или шейдер кожи: собери проект заново"] if other else []
+
+def need_loose_hair(project,source,key):
+    """Свободные волосы рисует skin.gd проекта. Старый о них не знает и молча покажет прежние жёсткие пряди."""
+    import zipfile
+    seed=source/"source"/key/"base.gdseed"
+    if not zipfile.is_zipfile(seed) or "hair_style" in (project/"skin.gd").read_text("utf-8-sig"):
+        return
+    with zipfile.ZipFile(seed) as pack:
+        info=json.loads(pack.read("info")) if "info" in pack.namelist() else {}
+    need("hair_style" not in info,f"У {key} свободные волосы ({info.get('hair_style',[''])[0]}), а skin.gd этого проекта их не умеет: он собран до 0.61. "
+         "Собери проект заново (gd.py init или action.py) либо героя с --hair locks")
 
 def init_project(path,args,refs):
     import scenery
@@ -394,7 +410,7 @@ def render_stage(args,p,s,count):
             note="ERROR: Failed to read the root certificate store."
             checked=log.replace(note,"")
             if not any(token in log for token in ("GD-PSX_OK ", "GD-3D_OK ")) or re.search(r"(?mi)^(SCRIPT ERROR|SHADER ERROR|ERROR):",checked):
-                raise ValueError("Godot failed: "+log[-2600:])
+                raise (Refusal if "SCRIPT ERROR" in log else ValueError)("Godot failed: "+log[-2600:])
             return log
         log=shoot(profile_env(tmp)) if mode=="check" else rendering(tmp,binary,shoot)
         note="ERROR: Failed to read the root certificate store."
@@ -553,7 +569,9 @@ def main():
             source,key=Path(a.native[0]).resolve(strict=True),a.native[1]
             need(a.alias in (None,key),f"Нативный актёр переносится только под своим ID {key}: к нему привязан атлас "
                                        "внутри mesh.res. Роль в дубле назови как угодно")
-            return add_native(p,source,key)
+            if (p/"skin.gd").is_file():
+                need_loose_hair(p,source,key)
+            return dict(add_native(p,source,key),warnings=outdated(p))
         need(a.alias,"Укажи новый ID актёра: gd.py cast PROJECT ID")
         return add_actor(p,a.alias,a.ref,catalog() if a.ref else {},a.model)
     need(a.demo or not staged(p),f"В проекте дубль по референсу, а {a.command} смотрит на сцену из take.json. Дубль: take.py "

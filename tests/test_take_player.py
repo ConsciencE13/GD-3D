@@ -415,6 +415,16 @@ class Contract(unittest.TestCase):
             self.assertEqual(shapes.pop("fist")["Index2.L"], [0, 0, 0])
             self.assertEqual(shapes, {k: v for k, v in builtin.items() if k != "fist"})
             self.assertIn("fist", report["warnings"][0])
+            # Форма названа в grip, а проект старше неё: init --update добавит место предмета, своё не тронет.
+            stage = project/"reference/stage.json"
+            row = json.loads(stage.read_text("utf-8"))
+            next(iter(row["props"].values()))["grip"] = {"lead.Hand.R": "flip"}
+            stage.write_text(json.dumps(row), "utf-8")
+            report = take.init(project, blocking, update=True)
+            self.assertTrue(any("flip" in n for n in report["notes"]), report["notes"])
+            saved = json.loads(path.read_text("utf-8"))
+            self.assertEqual(saved.pop("flip"), take.rig_levels.hand_book()["flip"])
+            self.assertEqual(saved, book)
             path.unlink()
             take.init(project, blocking, update=True)
             self.assertEqual(json.loads(made.read_text("utf-8")), builtin)

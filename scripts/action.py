@@ -52,6 +52,10 @@ def advice(fit, deck):
     """Что поправить до полного рендера. Пустой список: числа в норме, кадры всё равно открыть."""
     top = lambda v: max(v) if isinstance(v, list) else v
     out = [text for key, limit, text in LIMITS if fit.get(key) is not None and top(fit[key]) > limit]
+    props = (deck or {}).get("points", {})
+    far = [f"{name} на кадре {frame} ({px:.0f} px)" for frame, name, px in fit.get("worst", []) if px > (150 if name in props else 60)]
+    if far:
+        out.append(f"точки далеко от разметки, проверь их первыми: {', '.join(far[:4])}")
     off = {k: v for k, v in fit.get("limb_ratio", {}).items() if v == v and not .87 <= v <= 1.15}
     if off:
         out.append(f"пропорции не те, собери героя с --proportions: {off}")

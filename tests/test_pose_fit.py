@@ -184,6 +184,9 @@ class PoseFit(unittest.TestCase):
         rest, parents = fit.skeleton(None, None)
         with self.assertRaisesRegex(ValueError, "неизвестная точка"):
             fit.Model(rest, parents, marks({"0": dict(hipL=[.5, .5], yaw=0, deck_yaw=0, knee=[0, 0])}))
+        for bad in ([420, 300], [.5, None], [.5], .5, [.5, float("nan")]):
+            with self.subTest(bad), self.assertRaisesRegex(ValueError, "доли кадра"):
+                fit.Model(rest, parents, marks({"12": dict(wristL=bad, yaw=0, deck_yaw=0)}))
         with self.assertRaisesRegex(ValueError, "yaw"):
             fit.Model(rest, parents, marks({"0": dict(hipL=[.5, .5], hipR=[.5, .5])}))
 

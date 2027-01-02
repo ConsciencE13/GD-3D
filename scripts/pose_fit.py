@@ -115,6 +115,12 @@ class Model:
         for i, f in enumerate(self.frames):
             for name, at in marks["keys"][str(f)].items():
                 if name in self.names:
+                    if at is None:                  # точки не видно
+                        continue
+                    spot = np.array(at if isinstance(at, list) and len(at) == 2 else [np.nan]*2, float)
+                    if not (np.isfinite(spot).all() and spot.min() >= -.5 and spot.max() <= 1.5):
+                        raise ValueError(f"Кадр {f}, точка {name}: {at}. Нужны доли кадра [x, y] от левого верхнего угла, "
+                                         "0..1, не пиксели. Точку далеко за кадром не отмечай")
                     self.seen[i, self.names.index(name)] = at
                 elif name not in HINTS:
                     raise ValueError(f"Кадр {f}: неизвестная точка {name}. Есть: {', '.join((*self.names, *HINTS))}")

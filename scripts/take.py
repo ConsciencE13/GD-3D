@@ -152,7 +152,8 @@ def inspect(doc, stage, bank=None, shapes=(), seats=None):
             if isinstance(grip, str):
                 need(on[-7:] in (".Hand.L", ".Hand.R"), f"{key}.grip.{on}: имя формы годится только для Hand.L и Hand.R")
                 need(seats is None or grip in seats, f"{key}.grip.{on}: формы {grip} нет в hands.json проекта, место предмета неизвестно. "
-                     f"Есть: {', '.join(seats or ())}. Своё место задай числами {{at, rot}}")
+                     f"Есть: {', '.join(seats or ())}. "
+                     "Готовую форму навыка добавит take.py init --update, свою запиши через rig_grasp.py --save PROJECT")
         need(number(row.get("settle", 0)) and row.get("settle", 0) >= 0, f"{key}.settle: нужно число от 0")
         for v in tracks.get(key+".parent", []):
             need(v is None or (v[0] == int(v[0]) and 0 <= v[0] < len(parents)),
@@ -322,6 +323,17 @@ def hand_shapes(project):
                     "Нужны новые: перенеси эти записи из assets/template/hands.json, повтори init --update и сверь предмет в руке"] if changed else []
 
 
+def add_seats(project, stage):
+    """Названные в grip готовые формы, которых в старом проекте ещё не было. Свои записи проекта не меняются."""
+    path = project/"hands.json"
+    own, skill = shotmap.read(path) if path.is_file() else {}, rig_levels.hand_book()
+    asked = {g for row in stage["props"].values() for g in row.get("grip", {}).values() if isinstance(g, str)}
+    fresh = {k: skill[k] for k in sorted(asked) if k != "note" and k in skill and k not in own}
+    if fresh:
+        cast.write(path, {**own, **fresh})
+    return [f"Формы кисти добавлены в hands.json проекта: {', '.join(fresh)}"] if fresh else []
+
+
 def init(project, blocking, scenery=None, font=None, update=False, deck=None):
     doc = shotmap.read(blocking)
     names(doc)
@@ -346,6 +358,8 @@ def init(project, blocking, scenery=None, font=None, update=False, deck=None):
                      "Впиши в него крайние значения deck.points")
     if font:
         need(font.suffix.lower() in (".ttf", ".otf", ".woff", ".woff2", ".fnt") and font.is_file(), f"Не шрифт: {font}")
+    if rig_levels:
+        notes += add_seats(project, stage)
     shapes, hands = hand_shapes(project) if rig_levels else (None, [])
     dest.mkdir(exist_ok=update)
     for name in FILES:
@@ -434,16 +448,17 @@ def watch(project, tmp, job, cmd, env, frames, size):
                 if frames and done and clock-shown > 15:
                     shown = clock
                     print(f"{done}/{frames}", file=sys.stderr, flush=True)
-                need(clock-moved < STALL + (0 if frames else .2*job["count"]), f"Godot не отвечает, готово кадров: {done}")
+                if clock-moved >= STALL + (0 if frames else .2*job["count"]):
+                    raise (gd.Refusal if done else ValueError)(f"Godot не отвечает, готово кадров: {done}")
         except BaseException:
             gd.stop(proc)
             raise
     log = (tmp/"console.log").read_text("utf-8", errors="replace")
     log = re.sub(r"\x1b\[[0-9;]*m", "", log).replace("ERROR: Failed to read the root certificate store.", "")
     if own := re.search(r"TAKE_ERROR (.*)", log):
-        raise ValueError(own[1])
-    need(not proc.returncode and "TAKE_OK" in log and not re.search(r"(?m)^(SCRIPT ERROR|SHADER ERROR|ERROR):", log),
-         f"Ошибка Godot, код {proc.returncode}: {log[-2600:]}")
+        raise gd.Refusal(own[1])
+    if proc.returncode or "TAKE_OK" not in log or re.search(r"(?m)^(SCRIPT ERROR|SHADER ERROR|ERROR):", log):
+        raise (gd.Refusal if done or "SCRIPT ERROR" in log else ValueError)(f"Ошибка Godot, код {proc.returncode}: {log[-2600:]}")
     return shotmap.read(Path(job["report"]))
 
 
