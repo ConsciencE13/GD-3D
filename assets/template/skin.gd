@@ -13,7 +13,14 @@ const _MOUTH := {
     "vibeman": Vector4(1635.5, 119.7, 21.0, -2.7)
 }
 static var _unlit: Shader
-static var _loose: Shader
+static var _loose := {}
+# Body under loose hair: bone, offset and radius of both ends in rest metres, sliders that widen it.
+const _BODY := [
+    ["Arm.", Vector3.ZERO, .054, "Forearm.", Vector3.ZERO, .045, "arms"],
+    ["Forearm.", Vector3.ZERO, .045, "Hand.", Vector3.ZERO, .034, "arms"],
+    ["Chest", Vector3(.065,.103,-.004), .058, "Arm.", Vector3(.0,-.002,.0), .053, ""],
+    ["Chest", Vector3(.070,.030,-.006), .100, "Spine2", Vector3(.050,.0,.004), .098, "chest"],
+    ["Chest", Vector3(.072,-.022,.070), .092, "Chest", Vector3(.072,-.045,.066), .088, "chest"]]
 
 # Call once after generate_scene, while GLTFState still owns its ImporterMesh.
 # ArrayMesh stores COLOR as UNORM8. Keep the original floats without rebuilding
@@ -106,11 +113,12 @@ static func apply(rig: Node3D, mode: String) -> void:
             atlas = ImageTexture.create_from_image(white)
         var material := ShaderMaterial.new()
         material.shader = _unlit if mode == "source" else _SHADER
-        if mode == "cinema" and mesh.mesh.has_meta("hair_style"):
-            if _loose == null:
-                _loose = Shader.new()
-                _loose.code = "#define GD_HAIR\n" + _SHADER.code
-            material.shader = _loose
+        if mesh.mesh.has_meta("hair_style"):
+            if not _loose.has(mode):
+                _loose[mode] = Shader.new()
+                _loose[mode].code = ("#define GDPSX_SOURCE\n" if mode == "source" else "") + "#define GD_HAIR\n" + _SHADER.code
+            material.shader = _loose[mode]
+            rig.set_meta(&"loose_hair", mesh)
         material.set_shader_parameter(&"atlas", atlas)
         material.set_shader_parameter(&"roughness", original.roughness)
         if mesh.mesh.has_meta("hair_ranges"):
@@ -134,6 +142,71 @@ static func frame_hair(rig: Node3D, skeleton: Skeleton3D, enabled: bool=true) ->
     var delta := skeleton.get_bone_global_pose(head) * skeleton.get_bone_global_rest(head).affine_inverse()
     material.set_shader_parameter("hair_head",delta)
     material.set_shader_parameter("follow_head",enabled)
+    if rig.has_meta(&"loose_hair"):
+        _hang(rig, skeleton)
+        _clear_body(rig, skeleton, material)
+
+
+# Loose hair hangs from the pose alone: gravity turns each chain, the torso stops it. No memory of
+# earlier frames, so a single frame equals the same frame of a sequence. An authored turn wins.
+static func _hang(rig: Node3D, skeleton: Skeleton3D) -> void:
+    var chest := skeleton.find_bone("Chest")
+    if chest < 0 or skeleton.find_bone("HairBack1") < 0:
+        return
+    var frame := skeleton.get_bone_global_pose(chest).basis.orthonormalized()
+    var down := skeleton.global_basis.orthonormalized().inverse() * Vector3.DOWN
+    var last: Dictionary = rig.get_meta(&"loose_last", {})
+    for row in [["HairFront%d.L",Vector3(.25,0,1),.9],["HairFront%d.R",Vector3(-.25,0,1),.9],["HairSide%d.L",Vector3(.7,0,-.7),.7],
+            ["HairSide%d.R",Vector3(-.7,0,-.7),.7],["HairBack%d",Vector3(0,0,-1),.7]]:
+        var bones := []
+        for k in 3:
+            bones.append(skeleton.find_bone(row[0] % (k+1)))
+        if bones[0] < 0:
+            continue
+        var own := true
+        for i in bones:
+            var turn := skeleton.get_bone_pose_rotation(i)
+            if absf(turn.w) < 1.-1e-6 and not (last.has(i) and absf(turn.dot(last[i])) > 1.-1e-6):
+                own = false
+        if not own:
+            continue
+        var away: Vector3 = (frame * (row[1] as Vector3)).normalized()
+        var basis := frame
+        for k in 3:
+            var rest := skeleton.get_bone_rest(bones[mini(k+1,2)]).origin.normalized()
+            var from := basis * rest
+            var to: Vector3 = (frame * rest).slerp(down, float(row[2]) * [.45,.8,1.][k])
+            var gap := (frame * rest).dot(away) - to.dot(away)
+            to = (to + away * maxf(gap, 0.)).normalized()
+            var bend := Quaternion(from, to)
+            var local := (basis.inverse() * Basis(bend) * basis).get_rotation_quaternion()
+            skeleton.set_bone_pose_rotation(bones[k], local)
+            last[bones[k]] = skeleton.get_bone_pose_rotation(bones[k])
+            basis = Basis(bend) * basis
+    rig.set_meta(&"loose_last", last)
+
+
+# The shader moves strands out of these round-ended cones.
+static func _clear_body(rig: Node3D, skeleton: Skeleton3D, material: ShaderMaterial) -> void:
+    var mesh: MeshInstance3D = rig.get_meta(&"loose_hair")
+    var s := float(mesh.mesh.get_meta("scale_factor"))
+    var ends := PackedVector4Array()
+    for row in _BODY:
+        for side in [".L",".R"]:
+            for k in [0,3]:
+                var name: String = row[k]
+                var i := skeleton.find_bone(name.trim_suffix(".")+side if name.ends_with(".") else name)
+                var shift: Vector3 = row[k+1]
+                if side == ".R":
+                    shift.x = -shift.x
+                var p := skeleton.get_bone_global_pose(i) * (shift*s)
+                var grow := 1.
+                for key in ([] if row[6] == "" else [[row[6], .22 if row[6] == "arms" else .12]] + ([["depth",.14]] if row[6] == "chest" else [])):
+                    var index := mesh.find_blend_shape_by_name(key[0])
+                    if index >= 0:
+                        grow += float(key[1]) * mesh.get_blend_shape_value(index)
+                ends.append(Vector4(p.x,p.y,p.z,float(row[k+2])*s*grow))
+    material.set_shader_parameter("hair_body", ends)
 
 # Уровень full: те же каналы mouth и lip_shape двигают кости. Поворот добавляется к жесту дубля,
 # повторный вызов в том же кадре не накапливается.

@@ -22,6 +22,26 @@ uniform float chin_y = 1.515;
 uniform mat4 hair_head;
 uniform bool follow_head = false;
 varying vec4 region;
+#ifdef GD_HAIR
+// Pairs of cone ends: shoulders, arms and chest in skeleton space, radius in w.
+uniform vec4 hair_body[20];
+
+vec3 clear_body(vec3 p, float s) {
+    for (int i = 0; i < 20; i += 2) {
+        vec3 a = hair_body[i].xyz;
+        vec3 b = hair_body[i+1].xyz-a;
+        float t = clamp(dot(p-a,b)/max(dot(b,b),1e-8),0.,1.);
+        vec3 q = p-a-b*t;
+        float size = length(q);
+        float gap = (size-mix(hair_body[i].w,hair_body[i+1].w,t))/s;
+        // Closer than 26 mm the layers press together but keep their order.
+        if (size > 1e-5 && gap < .026) {
+            p += q/size*(.003+.023*exp((gap-.026)/.023)-gap)*s;
+        }
+    }
+    return p;
+}
+#endif
 
 varying vec3 vertex_color;
 varying vec3 lip;
@@ -71,10 +91,13 @@ void vertex() {
         if (native_scale>0.) {
             region = vec4(texelFetch(colors,rest_index,0).xyz/native_scale,texelFetch(colors,index,0).a);
 #ifdef GD_HAIR
+            if (abs(region.w-.415)<.03 && region.y<1.56) {
+                VERTEX = mix(VERTEX,clear_body(VERTEX,native_scale),1.-smoothstep(1.47,1.56,region.y));
+            }
             // Thin round strands would shade themselves in stripes: their shadow starts below the lock.
             // Single hairs (.43) cast nothing, or the forehead gets a hatch of stray pixels.
             if (IN_SHADOW_PASS && abs(region.w-.415)<.03) {
-                VERTEX -= inverse(mat3(MODEL_MATRIX))*INV_VIEW_MATRIX[2].xyz*(region.w>.415 ? 50. : .024);
+                VERTEX -= inverse(mat3(MODEL_MATRIX))*INV_VIEW_MATRIX[2].xyz*(region.w>.415 ? 50. : .045);
             }
 #endif
             if (follow_head && abs(region.w-.5)<.01) {
