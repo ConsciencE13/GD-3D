@@ -2,6 +2,9 @@
 vec3 expression_eyes(vec3 base_color,vec2 uv) {
     vec2 atlas_px=vec2(textureSize(atlas,0));
     vec2 f=uv*atlas_px-ex_eyes.xy;
+    // Separate lashes of studio_makeup.py (LASH_SPOT): this layer paints the closing lid, the lashes stay open.
+    vec2 spot=abs(f-vec2(-469.5,432.));
+    if(spot.x<6. && spot.y<2. && (f.x<-469.5 ? ex_look.z : ex_look.w)>.3) {discard;}
     float side=sign(f.x);
     float x=(abs(f.x)-ex_eyes.z)/ex_eyes.w;
     float h=ex_shape.x;

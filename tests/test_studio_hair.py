@@ -55,7 +55,9 @@ class Beach(unittest.TestCase):
             for a, b in info["hair_ranges"]:
                 keep[a:b] = False
             rest.append(data["p"][keep])
-        np.testing.assert_array_equal(*rest)
+        moved = np.abs(rest[0]-rest[1]).max(1) > 0
+        self.assertLess(moved.mean(), .005)                 # только две ушные раковины прижаты к голове
+        self.assertLess(np.abs(rest[0]-rest[1]).max(), .0075)
 
     def test_strands_are_long_even_and_tapered(self):
         info, data, _ = self.new["seed"]

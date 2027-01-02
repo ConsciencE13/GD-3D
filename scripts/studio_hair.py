@@ -131,7 +131,7 @@ def _guide(head, side, azimuth, depth, tip, rng, count):
     ahead = azimuth < 82
     start = np.interp(azimuth, [50, 62, 78, 100, 130, 180], [35, 41, 54, 72, 98, 126])+rng.normal(0, 2.2)
     rays = _ray(0, start) if start <= 90 else _ray(180, 180-start)
-    rays = _unit(rays+np.array([side*rng.uniform(.030, .075), 0, 0]))
+    rays = _unit(rays+np.array([side*(rng.uniform(.030, .075) if start < 62 else rng.uniform(-.03, .05)), 0, 0]))
     goal = _ray(side*azimuth, -6.)
     angle = np.arccos(np.clip(rays@goal, -1, 1))
     t = np.linspace(0, 1, 9)
@@ -326,6 +326,8 @@ def style(trunk, skull, name, colors):
     parts = _beach(Head(skull, trunk), colors)
     for i in reversed(old):
         del trunk[i]
+    for ear in skull[3:5]:              # уши лежат под волосами, их тёмный край не должен торчать из-за щеки
+        ear["positions"][:, 0] -= np.sign(ear["positions"][:, 0])*.007
     trunk[old[0]:old[0]] = parts
 
 

@@ -13,7 +13,6 @@ const _MOUTH := {
     "vibeman": Vector4(1635.5, 119.7, 21.0, -2.7)
 }
 static var _unlit: Shader
-static var _loose := {}
 # Body under loose hair: bone, offset and radius of both ends in rest metres, sliders that widen it.
 const _BODY := [
     ["Arm.", Vector3.ZERO, .054, "Forearm.", Vector3.ZERO, .045, "arms"],
@@ -114,10 +113,6 @@ static func apply(rig: Node3D, mode: String) -> void:
         var material := ShaderMaterial.new()
         material.shader = _unlit if mode == "source" else _SHADER
         if mesh.mesh.has_meta("hair_style"):
-            if not _loose.has(mode):
-                _loose[mode] = Shader.new()
-                _loose[mode].code = ("#define GDPSX_SOURCE\n" if mode == "source" else "") + "#define GD_HAIR\n" + _SHADER.code
-            material.shader = _loose[mode]
             rig.set_meta(&"loose_hair", mesh)
         material.set_shader_parameter(&"atlas", atlas)
         material.set_shader_parameter(&"roughness", original.roughness)

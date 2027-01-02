@@ -20,6 +20,7 @@ LOOKS = {
                    brow=(104, 70, 46), tan=(.87, .83, .81), waves=.020),
 }
 AXIS = 513.5
+LASH_SPOT = (40, 700)                  # тёмное поле под портретом, левый глаз; правый на 8 пикселей дальше
 LIGHT_TILE = (850, 551, 1020, 800)     # светлые пряди у лица, свободное место портрета
 FRONT = {11, 12, 13, 17, 18, 19, *range(23, 29)}     # порядок прядей pair_fitted.locks: 11 сзади, по 6 на сторону, 6 вперёд
 HAIRLINE = [(0, 232), (355, 232), (372, 213), (398, 178), (418, 148), (436, 120), (455, 106), (478, 103), (500, 110), (AXIS, 118)]
@@ -63,12 +64,12 @@ def _hair_mask(pixels):
     return np.where(y < edge-14, 1., np.where(y > edge+16, 0., near))*(y < 300)
 
 
-def _temples(image, hair, rng):
+def _temples(image, hair, rng, first=285):
     """Боковые полосы размытой проекции -> ровная кожа, край волос из отдельных прядей."""
     h, w = image.shape[:2]
     y, x = np.mgrid[:h, :w].astype(float)
     f = _fold(x)
-    rows = np.clip(np.arange(500), 285, 455)
+    rows = np.clip(np.arange(500), first, 455)
     left, right = image[rows, 404:420].mean(1), image[rows, 607:623].mean(1)
     tone = (left+right)/2
     soft = np.stack([np.convolve(np.pad(tone[:, c], 60, "edge"), np.hanning(121)/np.hanning(121).sum(), "valid") for c in range(3)], 1)
@@ -117,7 +118,7 @@ def _blur(values, radius):
 
 def _around(image, hole, hair):
     """Цвет кожи вокруг закрашиваемого пятна: продолжается внутрь без видимой границы."""
-    keep = np.clip(1-hole-2*hair, 0, 1)**2+1e-5
+    keep = np.clip(1-hole, 0, 1)**2*(1-_ramp(_blur(hair, 4), .01, .12))+1e-6     # тёмный край волос в кожу не тянем
     return _blur(image*keep[..., None], 17)/_blur(keep, 17)[..., None]
 
 
@@ -270,7 +271,7 @@ def paint(face, look, lids, colors=None):
     image = np.asarray(face.convert("RGB"), float).copy()
     low = min(500, image.shape[0])
     hair = _hair_mask(image)
-    image[:low], hair[:low] = (v[:low] for v in _temples(image, hair, rng))
+    image[:low], hair[:low] = (v[:low] for v in _temples(image, hair, rng, 325 if style.get("soft") else 285))
     image = _clean_hair(image, hair)
     portrait = image[:low]
     portrait = _eyes(portrait, Eye(lids), style, rng, hair[:low])
@@ -406,8 +407,11 @@ def lashes(skull, lids, size, soft=False):
             weights += [dict(face["weights"][near[0]])]*5
             faces += [(base, base+1, base+2), (base+2, base+1, base+3), (base+2, base+3, base+4)]
     count = len(points)
-    skull.append(dict(positions=np.array(points), uv=np.repeat(np.array([[eye.cx-eye.gap, eye.cy+.8]])/size, count, 0),
-                      colors=np.full((count, 3), .9), weights=weights, faces=np.array(faces)))
+    # Слой мимики перерисовывает глаз, и цвет, взятый из зрачка, менялся. soft берёт пустое тёмное поле портрета.
+    # Точки LASH_SPOT знает и слой мимики: под нарисованным закрытым веком он эти ресницы прячет.
+    spots, tone = ([LASH_SPOT, (LASH_SPOT[0]+8, LASH_SPOT[1])], .16) if soft else ([(eye.cx-eye.gap, eye.cy+.8)]*2, .9)
+    skull.append(dict(positions=np.array(points), uv=np.repeat(np.array(spots)/size, count//2, 0),
+                      colors=np.full((count, 3), tone), weights=weights, faces=np.array(faces)))
 
 
 def default_lids():

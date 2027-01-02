@@ -22,7 +22,6 @@ uniform float chin_y = 1.515;
 uniform mat4 hair_head;
 uniform bool follow_head = false;
 varying vec4 region;
-#ifdef GD_HAIR
 // Pairs of cone ends: shoulders, arms and chest in skeleton space, radius in w.
 uniform vec4 hair_body[20];
 
@@ -41,7 +40,6 @@ vec3 clear_body(vec3 p, float s) {
     }
     return p;
 }
-#endif
 
 varying vec3 vertex_color;
 varying vec3 lip;
@@ -90,7 +88,6 @@ void vertex() {
 #endif
         if (native_scale>0.) {
             region = vec4(texelFetch(colors,rest_index,0).xyz/native_scale,texelFetch(colors,index,0).a);
-#ifdef GD_HAIR
             if (abs(region.w-.415)<.03 && region.y<1.56) {
                 VERTEX = mix(VERTEX,clear_body(VERTEX,native_scale),1.-smoothstep(1.47,1.56,region.y));
             }
@@ -99,7 +96,6 @@ void vertex() {
             if (IN_SHADOW_PASS && abs(region.w-.415)<.03) {
                 VERTEX -= inverse(mat3(MODEL_MATRIX))*INV_VIEW_MATRIX[2].xyz*(region.w>.415 ? 50. : .045);
             }
-#endif
             if (follow_head && abs(region.w-.5)<.01) {
                 // Let the locks frame the cheeks in a turn. Follow the neck
                 // lower down and keep the authored deformation at the ends.
@@ -299,12 +295,10 @@ void fragment() {
 #if !defined(GDPSX_SOURCE) && !defined(GD_LOOK)
     ROUGHNESS = roughness;
     SPECULAR = 0.0;
-#ifdef GD_HAIR
     // A strand takes the light of the whole hair mass on both of its sides.
     if (abs(region.w-.415) < .03) {
         NORMAL = FRONT_FACING ? NORMAL : -NORMAL;
     } else
-#endif
     if (dot(NORMAL, VIEW) < 0.0) {
         NORMAL = -NORMAL;
     }
