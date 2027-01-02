@@ -117,11 +117,14 @@ if WIN:
             finally:
                 k32.CloseHandle(made.thread)
 
-        def _yield_gpu(self):
-            """Видеокарта сначала рисует экран пользователя, потом нас. Не вышло, снимаем как есть."""
+        def _alive(self):
             rows = PIDS()
             k32.QueryInformationJobObject(self.job, 3, ctypes.byref(rows), ctypes.sizeof(rows), None)
-            for pid in set(rows.ids[:min(rows.count, 64)])-self._slow:
+            return set(rows.ids[:min(rows.count, 64)])
+
+        def _yield_gpu(self):
+            """Видеокарта сначала рисует экран пользователя, потом нас. Не вышло, снимаем как есть."""
+            for pid in self._alive()-self._slow:
                 handle = k32.OpenProcess(0x0200, False, pid)
                 if handle:
                     try:
@@ -158,10 +161,12 @@ if WIN:
             return None, None
 
         def kill(self):
-            """Вместе с движком под консольной обёрткой."""
-            if self.poll() is None:
-                k32.TerminateJobObject(self.job, 1)
-                self.wait(5)
+            """Вместе с движком под консольной обёрткой. Ждём всех: живой процесс держит журнал и рабочую папку."""
+            k32.TerminateJobObject(self.job, 1)
+            self.wait(5)
+            end = time.monotonic()+5
+            while self._alive() and time.monotonic() < end:
+                time.sleep(.02)
 
         def _close(self):
             for handle in (self.process, self.job):
