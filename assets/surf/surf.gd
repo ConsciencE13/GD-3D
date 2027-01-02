@@ -195,7 +195,8 @@ func _ride_point(spec: Dictionary, p: Vector3, gain: float, here: Transform3D, t
 func _sea(f: float, here: Transform3D) -> Dictionary:
 	var run: Array = key(keys.flow, f)
 	var sea := {"body": key(keys.body, f), "crest": key(keys.crest, f), "flow": Vector2(run[0], run[1]),
-		"step": float(keys.get("knot_step", .75)), "fit": float(keys.get("fit", 1)), "ride": here * Vector3(0, -.055, 0)}
+		"step": float(keys.get("knot_step", .75)), "fit": float(keys.get("fit", 1)), "ride": here * Vector3(0, -.055, 0),
+		"under": here.affine_inverse()}
 	var ride: Vector3 = sea.ride
 	var b: Array = sea.body
 	var a := asin(clampf((ride.z - b[0]) / (b[2] - b[0]), 0, 1) * sin(1.36))
@@ -220,12 +221,20 @@ func _water_y(x: float, z: float, sea: Dictionary) -> float:
 	var a := asin(depth * sin(1.36))
 	var f := a / 1.36
 	var y: float = b[1] + (_knot(sea.crest, x, sea.step) - b[1]) * (1.0 - cos(a)) / (1.0 - cos(1.36))
-	var p := Vector2(x, b[0] - z if z > b[0] else f * 2.3) - sea.flow
+	var flow: Vector2 = sea.flow
+	var p := Vector2(x, b[0] - z if z > b[0] else f * 2.3) - flow
 	var swell := .030 * sin(p.x * 1.9 + p.y * 1.1) + .022 * sin(p.x * -1.3 + p.y * 3.1 + 1.7) + .012 * sin(p.x * 4.3 + p.y * 4.9 + .6)
 	var ride: Vector3 = sea.ride
 	var dz := z - ride.z
 	var wide := exp(-pow((x - ride.x) / 2.4, 2) - (pow(dz / 1.7, 2) if dz > 0.0 else 0.0)) * (1.0 - smoothstep(0.0, .85, f))
-	return y + swell * (1.0 - .55 * f) + (ride.y - sea.rest) * wide * float(sea.fit)
+	y = y + swell * (1.0 - .55 * f) + (ride.y - sea.rest) * wide * float(sea.fit)
+	# Прогиб под днищем: без него пена висит над наклонённым хвостом.
+	var under: Transform3D = sea.under
+	var l := under * Vector3(x, y, z)
+	var shift := -(l.y + .052) / maxf(under.basis.y.y, .3)
+	var near := exp(-pow(l.x / .42, 2) - pow((l.z + .28) / .55, 2)) * float(sea.fit)
+	var over := exp(-pow(l.x / .55, 2) - pow((l.z - .05) / 1.05, 2)) * float(sea.fit)
+	return y + shift * (minf(over * 1.25, 1.0) if shift < 0.0 else near)
 
 
 # --- отражение ---------------------------------------------------------------
@@ -416,6 +425,7 @@ func _shell(spec: Dictionary) -> void:
 	for name in ["body", "torn", "lift", "salt", "silk"]:
 		if spec.has(name):
 			m.set_shader_parameter(name, float(spec[name]))
+	m.set_shader_parameter("soft", float(spec.get("soft", keys.get("soft", 0))))
 	for name in ["span", "speed", "ends"]:
 		if spec.has(name):
 			m.set_shader_parameter(name, Vector2(spec[name][0], spec[name][1]))

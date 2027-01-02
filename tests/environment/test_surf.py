@@ -17,7 +17,8 @@ import validate
 HOME = ROOT/"assets/surf"
 ENGINE = os.getenv("GD_SURF_TEST", "")
 FRAMES = 75
-WAVE = {"crest_mist", "puffs_lip", "lip_drops"}      # водяная пыль самой волны, доске не принадлежит
+# Вода самой волны: губа, выброс гребня, пыль. Доске не принадлежит и идёт по кадрам, как crest и curl.
+WAVE = {"crest_mist", "crest_throw", "lip", "puffs_top", "puffs_lip", "throw_drops", "lip_drops"}
 
 
 def keys(trace=False):
@@ -122,7 +123,7 @@ class Keys(unittest.TestCase):
                 self.assertTrue(any(active(s, f) for s in held), f)
 
     def test_default_foam_belongs_to_the_board(self):
-        """Общий набор годится для любого пути доски: всё в её осях и без ключей по кадрам."""
+        """Всё, что идёт от доски, в её осях и без ключей по кадрам. В мире только вода самой волны."""
         data = keys()
         self.assertEqual(data["foam"], [])
         self.assertTrue(data["shell"])
@@ -131,7 +132,9 @@ class Keys(unittest.TestCase):
             for name in ("net", "cover", "power"):
                 self.assertFalse(isinstance(spec[name][0], list), f"{spec['id']}.{name}: ключи по кадрам")
         for spec in data["spray"]:
-            if spec["id"] not in WAVE:
+            if spec["id"] in WAVE:
+                self.assertEqual(spec.get("on", "world"), "world", spec["id"])
+            else:
                 self.assertEqual((spec.get("on"), spec.get("aim")), ("board", "board"), spec["id"])
                 self.assertFalse(isinstance(spec["power"][0], list), spec["id"])
 
