@@ -11,13 +11,16 @@ import json
 import numpy as np
 from PIL import Image, ImageDraw, ImageFilter
 
+import studio_hair
+
 LOOKS = {
     "natural": dict(iris=((92, 56, 30), (150, 96, 50)), lips=(188, 88, 82), lid=(186, 124, 96), blush=.10, freckles=0),
-    "island": dict(iris=((84, 82, 60), (148, 142, 106)), lips=(226, 116, 130), lid=(184, 116, 98), blush=.15, freckles=80,
+    "island": dict(iris=((84, 82, 60), (148, 142, 106)), lips=(206, 104, 104), lid=(150, 86, 66), blush=.15, soft=True, freckles=80,
                    hair=((40, 25, 17), (132, 92, 58), (214, 178, 126)), light=((104, 76, 50), (206, 172, 124), (246, 226, 188)),
                    brow=(104, 70, 46), tan=(.87, .83, .81), waves=.020),
 }
 AXIS = 513.5
+LASH_SPOT = (40, 700)                  # тёмное поле под портретом, левый глаз; правый на 8 пикселей дальше
 LIGHT_TILE = (850, 551, 1020, 800)     # светлые пряди у лица, свободное место портрета
 FRONT = {11, 12, 13, 17, 18, 19, *range(23, 29)}     # порядок прядей pair_fitted.locks: 11 сзади, по 6 на сторону, 6 вперёд
 HAIRLINE = [(0, 232), (355, 232), (372, 213), (398, 178), (418, 148), (436, 120), (455, 106), (478, 103), (500, 110), (AXIS, 118)]
@@ -61,12 +64,12 @@ def _hair_mask(pixels):
     return np.where(y < edge-14, 1., np.where(y > edge+16, 0., near))*(y < 300)
 
 
-def _temples(image, hair, rng):
+def _temples(image, hair, rng, first=285):
     """Боковые полосы размытой проекции -> ровная кожа, край волос из отдельных прядей."""
     h, w = image.shape[:2]
     y, x = np.mgrid[:h, :w].astype(float)
     f = _fold(x)
-    rows = np.clip(np.arange(500), 285, 455)
+    rows = np.clip(np.arange(500), first, 455)
     left, right = image[rows, 404:420].mean(1), image[rows, 607:623].mean(1)
     tone = (left+right)/2
     soft = np.stack([np.convolve(np.pad(tone[:, c], 60, "edge"), np.hanning(121)/np.hanning(121).sum(), "valid") for c in range(3)], 1)
@@ -101,6 +104,24 @@ def _clean_hair(image, hair):
     return _mix(image, smooth, (np.abs(lum-base) > 26)*far*(hair > .5))
 
 
+def _blur(values, radius):
+    """Гладкое среднее: три прохода окна, края повторяются."""
+    out = np.asarray(values, float)
+    for axis in (0, 1):
+        for _ in range(3):
+            pad = [(radius+1, radius) if k == axis else (0, 0) for k in range(out.ndim)]
+            total = np.cumsum(np.pad(out, pad, "edge"), axis)
+            size = total.shape[axis]
+            out = (np.take(total, range(2*radius+1, size), axis)-np.take(total, range(size-2*radius-1), axis))/(2*radius+1)
+    return out
+
+
+def _around(image, hole, hair):
+    """Цвет кожи вокруг закрашиваемого пятна: продолжается внутрь без видимой границы."""
+    keep = np.clip(1-hole, 0, 1)**2*(1-_ramp(_blur(hair, 4), .01, .12))+1e-6     # тёмный край волос в кожу не тянем
+    return _blur(image*keep[..., None], 17)/_blur(keep, 17)[..., None]
+
+
 class Eye:
     """Контуры века в пикселях портрета, общие для рисунка и для геометрии ресниц."""
     def __init__(self, lids):
@@ -112,7 +133,7 @@ class Eye:
         return u, hi, lo
 
 
-def _eyes(image, eye, style, rng):
+def _eyes(image, eye, style, rng, hair=None):
     h, w = image.shape[:2]
     y, x = np.mgrid[:h, :w].astype(float)
     u, hi, lo = eye.local(x)
@@ -132,8 +153,24 @@ def _eyes(image, eye, style, rng):
     tone = lid*(1-.30*crease+.10*glow-.10*_ramp(y, brow+2, hi-10)*(1-_ramp(y, hi-12, hi)))[..., None]
     grain = 1+rng.normal(0, .012, (h, w, 1))
     nose = (u < a+2)*_ramp(y, brow+1.5, brow+7)*(1-_ramp(y, hi-4, hi+24))*(1-_ramp(a-u, 4, 24))
-    image = _mix(image, tone*grain, .94*np.maximum(np.maximum(above*reach*(u >= a+2), nose*.9), wing*.94))
-    image = _mix(image, (skin*np.array([.97, .93, .92]))*grain, .86*under)
+    if style.get("soft"):
+        # Пятно портрета закрывает кожа вокруг него, тени ложатся сверху облаком без своей границы.
+        above = _ramp(y, brow+1.5, brow+5)*(1-_ramp(y, hi-2.5, hi-.5))*(u > a-30)
+        gap = _ramp(u, a-3, a+1)*(1-_ramp(u, b, b+4))*_ramp(y, hi-2.5, hi-.5)*(1-_ramp(y, lo+1, lo+3))
+        patch = _ramp(y, brow+1.5, brow+5)*(1-gap)*(1-_ramp(u, b+30, b+62))*(1-_ramp(y, 300, 330))*_ramp(u, a-34, a-14)
+        shown = np.maximum(patch, ((u > a-2) & (u < b+3) & (y > hi-4) & (y < lo+4))*1.)
+        dark = np.maximum(shown, (y > brow-24)*(y < brow+6)*(f > 356)*(f < 498))
+        image = _mix(image, _around(image, dark, hair)*grain, .98*patch)
+        wide = np.exp(-(np.maximum(np.abs(u-(a+b)/2)-(b-a)*.36, 0)/15)**2)
+        lift = np.maximum(hi-y, 0)*(y > brow)
+        veil = wide*above*(.62*np.exp(-(lift/9)**2)+.20*np.exp(-(lift/22)**2))*(.70+.30*_ramp(u, a+10, b))
+        image = _mix(image, np.array(style["lid"], float), veil)
+        image = image*(1-wide*above*(.26*np.exp(-((lift-11.5)/2.8)**2))+.10*above*glow*wide)[..., None]
+        low = np.exp(-(np.maximum(y-lo, 0)/7)**2)*(y > lo)*_ramp(u, a+14, b)*(1-_ramp(u, b, b+12))
+        image = _mix(image, np.array(style["lid"], float), .30*low)
+    else:
+        image = _mix(image, tone*grain, .94*np.maximum(np.maximum(above*reach*(u >= a+2), nose*.9), wing*.94))
+        image = _mix(image, (skin*np.array([.97, .93, .92]))*grain, .86*under)
     # Белок и радужка.
     open_ = inside*_ramp(y, hi-.6, hi+.8)*(1-_ramp(y, lo-.8, lo+.6))*_ramp(u, a+1, a+4)*(1-_ramp(u, b-3, b))
     corner = np.exp(-((u-a-5)/5)**2)
@@ -174,7 +211,23 @@ def _brows(image, color):
     return _mix(image, np.array(color, float)*(.72+.9*(lum/255))[..., None], .88*hairs)
 
 
-def _lips(image, color):
+def _arch(image, hair):
+    """Внутренний конец брови выше и мягче: прямой низкий конец читался злым взглядом."""
+    h, w = image.shape[:2]
+    y, x = np.mgrid[:h, :w].astype(float)
+    f = _fold(x)
+    rise = 6.5*_ramp(f, 424, 478)*(1-_ramp(f, 492, 508))*_ramp(y, 190, 222)*(1-_ramp(y, 252, 270))
+    at = np.minimum(y+rise, h-1.001)
+    i, k = at.astype(int), np.arange(w)[None]
+    t = (at-i)[..., None]
+    out = image[i, k]*(1-t)+image[i+1, k]*t
+    brow = _line(BROW, f)-6.5*_ramp(f, 424, 478)
+    band = _ramp(y, brow-26, brow-18)*(1-_ramp(y, brow+2, brow+8))
+    fade = band*_ramp(f, 452, 494)*(1-_ramp(f, 496, 504))
+    return _mix(out, _around(out, (band > .05)*((f > 356) & (f < 500)), hair), .62*fade)
+
+
+def _lips(image, color, soft=False):
     h, w = image.shape[:2]
     k = 4
     upper = LIPS+[(2*AXIS-x, y-1.) for x, y in LIPS[-2::-1]]
@@ -185,6 +238,10 @@ def _lips(image, color):
     mask[360:480] = np.asarray(shape.resize((w, 120), Image.Resampling.LANCZOS).filter(ImageFilter.GaussianBlur(1.1)), float)/255
     lum = np.asarray(Image.fromarray(image.astype("uint8")).convert("L"), float)
     base = np.median(lum[mask > .9])
+    if soft:            # светлая кайма портрета у верхней губы остаётся в коже, край растушёван
+        inner = _ramp(_blur(mask, 2), .62, .98)
+        lum = lum*inner+np.minimum(lum, base)*(1-inner)
+        mask = _blur(mask, 1)
     gain = np.clip(lum/base, .18, 1.9)**.82
     return _mix(image, np.clip(np.array(color, float)*.90*gain[..., None]+np.maximum(gain-1.15, 0)[..., None]*60, 0, 255), mask)
 
@@ -206,19 +263,23 @@ def _cheeks(image, style, rng):
     return image
 
 
-def paint(face, look, lids):
-    """Вернуть портрет с макияжем. lids: контуры глаз из rig_face или из eyes.json."""
+def paint(face, look, lids, colors=None):
+    """Вернуть портрет с макияжем. lids: контуры глаз из rig_face или из eyes.json. colors: цвет пляжной причёски."""
     style, rng = LOOKS[look], np.random.default_rng(11)
+    if colors:
+        style = dict(style, hair=(np.array(colors["root"])*.55, np.array(colors["root"])*.45+np.array(colors["length"])*.55, colors["tip"]))
     image = np.asarray(face.convert("RGB"), float).copy()
     low = min(500, image.shape[0])
     hair = _hair_mask(image)
-    image[:low], hair[:low] = (v[:low] for v in _temples(image, hair, rng))
+    image[:low], hair[:low] = (v[:low] for v in _temples(image, hair, rng, 325 if style.get("soft") else 285))
     image = _clean_hair(image, hair)
     portrait = image[:low]
-    portrait = _eyes(portrait, Eye(lids), style, rng)
+    portrait = _eyes(portrait, Eye(lids), style, rng, hair[:low])
     if "brow" in style:
         portrait = _brows(portrait, style["brow"])
-    portrait = _lips(portrait, style["lips"])
+    if style.get("soft"):
+        portrait = _arch(portrait, hair[:low])
+    portrait = _lips(portrait, style["lips"], style.get("soft", False))
     portrait = _cheeks(portrait, style, rng)
     image[:low] = portrait
     if "tan" in style:
@@ -236,6 +297,9 @@ def paint(face, look, lids):
         value = np.clip((lum-14)/118, 0, 1)**.72
         root = np.interp(np.arange(image.shape[0]), [0, 70, 230], [.62, .84, 1.])[:, None]
         image = _mix(image, _tint(value*root, style["hair"]), hair)
+    if colors:
+        image = studio_hair.texture(image)
+    elif "hair" in style:
         tile = image[550:800, 144:584].mean(2)
         value = np.clip((tile-12)/105, 0, 1)**.70
         fall = np.interp(np.arange(250), [0, 60, 250], [.62, .90, 1.42])[:, None]
@@ -312,14 +376,14 @@ def lighten(trunk, coat):
                                           coat.height+4+box[1]+k[:, 1]*(box[3]-box[1])))/coat.size
 
 
-def lashes(skull, lids, size):
+def lashes(skull, lids, size, soft=False):
     """Ресницы отдельными клиньями на кромке верхнего века. Двигаются вместе с веком."""
     face, eye = skull[0], Eye(lids)
     px = face["uv"]*size
     a, b = eye.rows[0, 0], eye.rows[-1, 0]
     points, weights, faces = [], [], []
     for sign in (-1, 1):
-        for k, t in enumerate(np.linspace(.16, 1.0, 21)):
+        for k, t in enumerate(np.linspace(.12 if soft else .16, 1.0, 38 if soft else 21)):
             u = a+(b-a)*t
             x = eye.cx+sign*(eye.gap+u)
             _, hi, _ = eye.local(np.array(x))
@@ -332,13 +396,22 @@ def lashes(skull, lids, size):
             bend = root+out*long*.55+[0, -.0006, .0006]
             tip = root+out*long+[0, .0012, 0]
             side = np.array([.00034, .00008*sign, 0])
+            if soft:    # гуще и тоньше, пучками: соседние кончики сходятся, внешние загнуты вверх и в сторону
+                long *= 1.22+.16*np.sin(k*2.3)
+                lean = np.array([sign*(.16+.55*t)+.10*(1-k % 3), .30, .0])
+                bend = root+out*long*.5+[0, -.0005, .0008]
+                tip = root+(out+lean*.5)*long*.92+[0, .0012, 0]
+                side *= .62
             base = len(points)
             points += [root-side, root+side, bend-side*.75, bend+side*.75, tip]
             weights += [dict(face["weights"][near[0]])]*5
             faces += [(base, base+1, base+2), (base+2, base+1, base+3), (base+2, base+3, base+4)]
     count = len(points)
-    skull.append(dict(positions=np.array(points), uv=np.repeat(np.array([[eye.cx-eye.gap, eye.cy+.8]])/size, count, 0),
-                      colors=np.full((count, 3), .9), weights=weights, faces=np.array(faces)))
+    # Слой мимики перерисовывает глаз, и цвет, взятый из зрачка, менялся. soft берёт пустое тёмное поле портрета.
+    # Точки LASH_SPOT знает и слой мимики: под нарисованным закрытым веком он эти ресницы прячет.
+    spots, tone = ([LASH_SPOT, (LASH_SPOT[0]+8, LASH_SPOT[1])], .16) if soft else ([(eye.cx-eye.gap, eye.cy+.8)]*2, .9)
+    skull.append(dict(positions=np.array(points), uv=np.repeat(np.array(spots)/size, count//2, 0),
+                      colors=np.full((count, 3), tone), weights=weights, faces=np.array(faces)))
 
 
 def default_lids():
@@ -350,15 +423,16 @@ def default_lids():
 
 class Finish:
     """Последний шаг перед упаковкой: сетка уже с костями, портрет ещё исходный."""
-    def __init__(self, look):
-        self.look = look
+    def __init__(self, look, colors=None):
+        self.look, self.colors = look, colors
 
     def __call__(self, trunk, skull, coat, face):
         lids = skull[0].get("lids")
-        face = paint(face, self.look, lids or default_lids())
+        face = paint(face, self.look, lids or default_lids(), self.colors)
         lighten(trunk, coat)
+        studio_hair.place(trunk, coat)
         if lids:
-            lashes(skull, lids, np.array(face.size, float))
+            lashes(skull, lids, np.array(face.size, float), LOOKS[self.look].get("soft", False))
         # Крупные грани щеки и носа дают рваный свет. Нормаль частично берётся у гладкого овала.
         for part in skull[:1]:
             part["soften"] = ((0., 1.60, -.012), .42)
